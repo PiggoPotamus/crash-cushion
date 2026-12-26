@@ -63,6 +63,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.protocol.Packet;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -205,12 +207,14 @@ public abstract class ClientPacketListenerMixin {
 		packet.entityIds().forEach(EntityGuard::onRemove);
 	}
 
+	@WrapOperation(method = "handleBundlePacket", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/Packet;handle(Lnet/minecraft/network/PacketListener;)V"))
+	private void crashcushion$onlyLoseOne(Packet<?> packet, PacketListener listener, Operation<Void> original) {
+		FreezeGuard.packet(packet, () -> original.call(packet, listener));
+	}
+
 	@Inject(method = "handleRespawn", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
 	private void crashcushion$respawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
-		if (level == null) return;
-		var player = Minecraft.getInstance().player;
-		boolean died = player != null && player.isDeadOrDying();
-		ConnectionGuard.onRespawn(died || packet.commonPlayerSpawnInfo().dimension() != level.dimension());
+		ConnectionGuard.onRespawn();
 	}
 
 	@Inject(method = "handleLogin", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))

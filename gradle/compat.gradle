@@ -15,7 +15,7 @@ if (modern) omit += ['CreakingHeartBlockMixin', 'MerchantScreenMixin']
 if (legacy) omit += ['ClientClockManagerMixin', 'BundleContentsMixin', 'BundleSelectedItemSpecialRendererMixin', 'ClientBundleTooltipMixin', 'EntityFluidInteractionMixin', 'BundleContentsMutableMixin']
 if (oldRenderer) omit += ['ChunkBlockEntityInfoMixin', 'PostEffectsMixin'] // /posteffect came in 26.3
 // Recovering a frame needs the renderer from 26.3.
-if (oldRenderer) omit += ['RecoverBlockEntityMixin', 'RecoverEntityMixin', 'RecoverFrameMixin', 'RecoverGuiMixin', 'RecoverLetterMixin', 'RecoverParticleMixin', 'RecoverPassMixin', 'RecoverPickMixin', 'RecoverTextMixin', 'RecoverVerticesMixin']
+if (oldRenderer) omit += ['RecoverBlockEntityMixin', 'RecoverDrawnEntityMixin', 'RecoverEntityMixin', 'RecoverEntityTickMixin', 'RecoverExtractMixin', 'RecoverLevelMixin', 'RecoverTickMixin', 'RecoverFrameMixin', 'RecoverGuiMixin', 'RecoverLetterMixin', 'RecoverParticleMixin', 'RecoverPassMixin', 'RecoverPickMixin', 'RecoverTextMixin', 'RecoverVerticesMixin']
 if (early) omit += 'GeyserEruptionParticleMixin' // sulfur geysers came in 26.2
 def variants = tasks.register('prepareSources', Sync) {
 	inputs.property 'target', mc

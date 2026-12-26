@@ -31,7 +31,7 @@ public abstract class ScreenMixin {
 	@Inject(method = "init(II)V", at = @At("HEAD"))
 	private void crashcushion$loading(int width, int height, CallbackInfo ci) {
 		Screen screen = (Screen) (Object) this;
-		if (screen instanceof LevelLoadingScreen || screen instanceof ProgressScreen) ConnectionGuard.pauseMonitoring();
+		if (screen instanceof LevelLoadingScreen || screen instanceof ProgressScreen) ConnectionGuard.onLoadingScreen();
 	}
 
 	@Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("TAIL"))

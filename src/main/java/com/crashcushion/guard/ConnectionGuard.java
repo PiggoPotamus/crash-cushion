@@ -4,7 +4,6 @@ import net.minecraft.client.resources.language.I18n;
 import com.crashcushion.Alert;
 import com.crashcushion.Config;
 import com.crashcushion.CrashCushion;
-import java.util.ArrayDeque;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -16,16 +15,11 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
-// Death and dimension loops, low FPS disconnect and the freeze watchdog.
+// Low FPS disconnect and the freeze watchdog.
 public final class ConnectionGuard {
-	// Dying or changing dimension over and over closes every screen, so you can't quit. It has to go on
-	// for the whole countdown.
-	private static final long SPAM_WINDOW_MS = 3000;
-	private static final int SPAM_RESPAWNS = 3;
-	private static final ArrayDeque<Long> RESPAWNS = new ArrayDeque<>();
-	private static long loopSince = -1;
 	private static final long REPORT_MS = 30_000;
 	private static final int STACK_LINES = 30;
+	private static final int POLL_MS = 100;
 
 	private static long lastFrameNanos = -1;
 	private static final FrameTimes FRAMES = new FrameTimes();
@@ -36,12 +30,26 @@ public final class ConnectionGuard {
 	private static boolean disconnecting;
 	private static volatile boolean loading; // single frames can take long while joining
 
+	private static volatile boolean watchGame; // on a server and not loading
+
 	private static final FrameWatchdog<Connection> WATCHDOG = new FrameWatchdog<>();
 	private static final FrameWatchdog<Boolean> RECOVERY = new FrameWatchdog<>();
 
 	public static void pauseMonitoring() {
 		WATCHDOG.frame(null, 0);
+		pauseFrames();
+	}
+
+	// Keeps watching the connection, since it can freeze before the first frame of this screen.
+	public static void onLoadingScreen() {
+		loading = true;
+		WATCHDOG.touch(System.nanoTime());
+		pauseFrames();
+	}
+
+	private static void pauseFrames() {
 		RECOVERY.frame(null, 0);
+		watchGame = false;
 		lastFrameNanos = -1;
 		FRAMES.pause();
 		slowFrames = 0;
@@ -51,8 +59,6 @@ public final class ConnectionGuard {
 
 	public static void reset() {
 		pauseMonitoring();
-		RESPAWNS.clear();
-		loopSince = -1;
 		entityCount = 0;
 		FRAMES.clear();
 		reported = false;
@@ -73,53 +79,21 @@ public final class ConnectionGuard {
 		WATCHDOG.frame(connection, now);
 	}
 
+	public static void onRespawn() {
+		joining = false;
+	}
+
 	// from logging in until the first respawn or change of dimension
 	public static boolean joining() {
 		return joining;
-	}
-
-	public static void onRespawn(boolean counts) {
-		joining = false;
-		if (!counts) return;
-		Minecraft mc = Minecraft.getInstance();
-		if (!Config.dimensionLoopGuard || mc.isLocalServer()) return;
-		// Only the three most recent changes can affect the threshold.
-		if (RESPAWNS.size() == SPAM_RESPAWNS) RESPAWNS.removeFirst();
-		RESPAWNS.addLast(System.currentTimeMillis());
-		checkLoop(mc);
-	}
-
-	// seconds until we leave, or -1 if there's no loop going on
-	public static int loopSecondsLeft() {
-		if (loopSince < 0) return -1;
-		return (int) Math.max(0, Config.dimensionLoopSeconds - (System.currentTimeMillis() - loopSince) / 1000);
-	}
-
-	private static void checkLoop(Minecraft mc) {
-		long now = System.currentTimeMillis();
-		while (!RESPAWNS.isEmpty() && now - RESPAWNS.peekFirst() > SPAM_WINDOW_MS) {
-			RESPAWNS.pollFirst();
-		}
-		if (!Config.dimensionLoopGuard) RESPAWNS.clear();
-		if (RESPAWNS.size() < SPAM_RESPAWNS) {
-			loopSince = -1;
-			return;
-		}
-		if (loopSince < 0) loopSince = now;
-		if (now - loopSince >= Config.dimensionLoopSeconds * 1000L) {
-			loopSince = -1;
-			RESPAWNS.clear();
-			disconnect(mc, I18n.get("crashcushion.loop", Config.dimensionLoopSeconds));
-		}
 	}
 
 	// --- frame times
 
 	// called at the start of every frame on the render thread
 	public static void onFrame(Minecraft mc) {
-		FreezeGuard.newFrame();
+		FreezeGuard.newFrame(mc);
 		HoldToLeave.newFrame(mc);
-		if (loopSince >= 0) checkLoop(mc);
 		ClientPacketListener listener = mc.getConnection();
 		if (mc.level == null || listener == null || !mc.isWindowActive()
 			|| mc.gui.overlay() instanceof LoadingOverlay) {
@@ -139,6 +113,7 @@ public final class ConnectionGuard {
 		loading = false;
 		renderThread = Thread.currentThread();
 		RECOVERY.frame(true, now);
+		watchGame = remote;
 		double frameMs = lastFrameNanos < 0 ? 0 : (now - lastFrameNanos) / 1e6;
 		lastFrameNanos = now;
 		FRAMES.add(frameMs, mc.getFramerateLimitTracker().getFramerateLimit());
@@ -210,7 +185,7 @@ public final class ConnectionGuard {
 		Thread.ofPlatform().daemon().name("Crash Cushion watchdog").start(() -> {
 			while (true) {
 				try {
-					Thread.sleep(100);
+					Thread.sleep(POLL_MS);
 					checkFrozen();
 				} catch (InterruptedException e) {
 					return;
@@ -224,9 +199,19 @@ public final class ConnectionGuard {
 	private static void checkFrozen() {
 		long frame = FreezeGuard.frame();
 		long now = System.nanoTime();
-		if (Config.recoverRendering && RECOVERY.expired(now, Config.recoverSeconds) != null) {
-			StackTraceElement[] stack = stuckStack(); // before it's stopped
-			if (FreezeGuard.recover(frame)) {
+		if (Config.recoverRendering) {
+			StackTraceElement[] stack = null;
+			boolean recovering = false;
+			if (RECOVERY.expired(now, Config.recoverSeconds) != null) {
+				stack = stuckStack(); // before it's stopped
+				recovering = FreezeGuard.recover(frame);
+			}
+			// Always, it counts how long the same thing takes. In singleplayer that's often you, like pasting a big build.
+			if (FreezeGuard.stuckInGame(Config.recoverSeconds * 1000 / POLL_MS) && watchGame && !recovering) {
+				stack = stuckStack();
+				recovering = FreezeGuard.recoverGame();
+			}
+			if (recovering) {
 				CrashCushion.LOGGER.warn("No frame for {}s, trying to recover", Config.recoverSeconds);
 				logStack(stack);
 			}

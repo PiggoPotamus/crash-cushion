@@ -1,6 +1,5 @@
 package com.crashcushion;
 
-import com.crashcushion.guard.ConnectionGuard;
 import com.crashcushion.guard.EntityGuard;
 import com.crashcushion.guard.HoldToLeave;
 import java.util.ArrayList;
@@ -42,8 +41,6 @@ public final class StatusHud implements HudElement {
 		int queued = EntityGuard.queued();
 		if (queued > 0) lines.add(I18n.get("crashcushion.queue", queued));
 		Alert.appendRecentMessages(lines);
-		int leavingIn = ConnectionGuard.loopSecondsLeft();
-		if (leavingIn >= 0) lines.add(I18n.get("crashcushion.leaving", leavingIn));
 	}
 
 	private static int top(Config.HudPosition position, int screenHeight, int textHeight) {

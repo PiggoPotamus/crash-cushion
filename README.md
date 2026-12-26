@@ -10,8 +10,8 @@
 
 <div align="center">
 
-[![GitHub Source](https://img.shields.io/badge/Source-181717?style=for-the-badge&logo=GitHub&label=GitHub)](https://github.com/PiggoPotamus/crash-cushion)
-[![Discord Join](https://img.shields.io/badge/Join-5865F2?style=for-the-badge&logo=Discord&label=Discord)](https://discord.gg/WGV6eHpdBA)
+[![Downloads](https://img.shields.io/badge/Downloads-GitHub%20Releases-2ea043?logo=github)](https://github.com/PiggoPotamus/crash-cushion/releases)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord)](https://discord.gg/WGV6eHpdBA)
 
 </div>
 
@@ -27,22 +27,21 @@ You need [Fabric Loader](https://fabricmc.net/use/installer/) and [Fabric API](h
 
 ## Crash patches
 
-The list of crashes this mod patches is huge, including things like huge text components, too many entities, and millions of particles. This mod aims to patch every crash that could occur in a vanilla client.
+The list of crashes this mod patches is huge, including things like huge text components, too many entities, and millions of particles. This mod aims to patch as many crashes as possible.
 
-It even patches crashes that commands on a vanilla server can't cause, because a malicious modded server can craft any packet and send it to you.
+It even patches niche crashes that commands on a vanilla server can't cause, because a malicious modded server can craft any packet and send it to you.
 
 ## Other features
 
+- Hold Esc for 3 seconds to disconnect, allowing you to bypass softlocks like dying every tick or popup spam.
 - Notifications in the HUD when something is blocked.
 - Configurable settings via `/crashcushion`.
 - Optimises rendering text displays on 26.3+.
-- Disconnects you if the game freezes for 4 seconds.
-- Disconnects you when you are "softlocked", e.g. dying or changing dimension so fast that you can't open a menu to quit.
-- Hold Esc for 3 seconds to disconnect, even if a server keeps opening or closing screens.
+- Disconnects you if the game freezes for 4 seconds, or your FPS is consistently low. You can turn this off.
 - Adds a disconnect button while joining a server.
-- Tries to recover from freezes and crashes and keep you in the world. This is experimental and needs 26.3+.
+- Tries to recover from freezes and crashes by dropping whatever caused them, like a packet, an entity or a single frame, and keeps you in the world. If it still keeps crashing, it takes you back to the menu instead of closing the game. This is experimental and needs 26.3+.
 - Lets you join servers again after the game runs out of memory. In vanilla you get stuck on "Joining world..." until you restart.
-- Lets you toggle dialogs from the server via `/toggledialogs` or via buttons in a dialog screen.
+- Lets you toggle dialogs from the server via `/toggledialogs` or via a button in a dialog screen.
 
 ## Commands
 
@@ -55,15 +54,15 @@ It even patches crashes that commands on a vanilla server can't cause, because a
 
 ## Other mods
 
-Compatible with other anticrash mods. If one of them has the same protections, the stricter one wins. "Edit other mods' settings" turns off the duplicates in Lumen Tooltips, CrashFixer and NoClientExploits on the next launch. It's off by default and backs up their configs first.
+Compatible with other anticrash mods. If one of them has the same protections, the stricter one wins. "Edit other mods' settings" turns off the duplicates in some of them on the next launch. It's off by default and backs up their configs first.
 
 Also works with popular rendering and performance mods like Sodium, Iris, ImmediatelyFast, Entity Culling and Lithium.
 
-We recommend using this mod alongside [Lumen Tooltips](https://modrinth.com/mod/tooltips), [Item Editor](https://modrinth.com/mod/item-editor) and [Packet Fixer](https://modrinth.com/mod/packet-fixer).
+We recommend using this mod alongside [Packet Fixer](https://modrinth.com/mod/packet-fixer) to reduce kicks.
 
 ## Reporting bugs
 
-Include the Minecraft version and how to reproduce it. You don't have to write a formal report on GitHub, a simple explanation in the Discord is fine. You can also report additional crashes for us to fix.
+Include the Minecraft version, mod list, and how to reproduce it. You don't have to write a formal report on GitHub, a simple explanation in the Discord is fine. You can also report additional crashes for us to fix.
 
 ## Contributing
 

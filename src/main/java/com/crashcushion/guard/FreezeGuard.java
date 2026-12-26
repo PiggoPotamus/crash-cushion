@@ -4,20 +4,35 @@ import com.crashcushion.Alert;
 import com.crashcushion.Config;
 import com.crashcushion.CrashCushion;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import org.jspecify.annotations.Nullable;
 
-// Gets the game thread out of code that never finishes. Java can't stop another thread, so code that
-// can take forever calls check(), which throws once the watchdog has asked for it.
+// Keeps the game going when part of it crashes or never finishes. Everything runs in parts: a packet, the
+// tick of one entity, drawing one frame. If a part fails, only that part and what caused it are dropped.
 //
-// There are two reasons to ask. Recovering only drops something you can see, like a frame or a
-// particle packet, and you keep playing. Leaving can stop anything, since the world is closed anyway.
+// Java can't stop another thread, so code that can take forever calls check(), which throws once the
+// watchdog has asked for it. There are two reasons to ask. Recovering drops the part and you keep
+// playing. Leaving stops everything, since the world is closed anyway.
 public final class FreezeGuard {
-	// Failing again this soon isn't a one-off, so it isn't recovered again.
+	// Failing again this soon isn't a one-off. Then a freeze disconnects, and a crash goes back to the menu.
 	static final long ONCE_PER_NANOS = 30_000_000_000L;
+	private static final long LOG_NANOS = 5_000_000_000L;
+	private static final int LEAVE_FRAMES = 20;
+	private static final long WHOLE_FRAME = -1;
 
 	private enum Section { NONE, GAME, VISUAL }
 
-	private record Request(long frame, boolean leaving) {}
+	private record Request(long frame, long part, boolean leaving) {}
+
+	/** Gets rid of what a part failed on. False if it's still there and will fail again. */
+	public interface Cause {
+		boolean drop();
+	}
 
 	// not an Exception, so code that handles those lets it through
 	private static final class StuckError extends Error {
@@ -27,13 +42,22 @@ public final class FreezeGuard {
 	}
 
 	private static volatile long frame;
+	private static volatile long part; // a new number whenever one starts or ends
 	private static volatile Section section = Section.NONE;
 	private static volatile @Nullable Request request;
 	private static final Attempts ATTEMPTS = new Attempts();
 
 	// only used on the client thread
 	private static boolean stopping;
+	private static boolean causeGone;
 	private static long leftFrame = -1;
+	private static long menuFrame = -1;
+	private static boolean logged;
+	private static long lastLog;
+
+	// only used by the watchdog
+	private static long seenPart = -1;
+	private static int seenTimes;
 
 	private FreezeGuard() {}
 
@@ -61,8 +85,8 @@ public final class FreezeGuard {
 
 	private static void stop() {
 		Request asked = request;
-		if (asked == null || !CrashCushion.onClientThread() || asked.frame != frame) return;
-		if (section == Section.NONE || section == Section.GAME && !asked.leaving) return;
+		if (asked == null || !CrashCushion.onClientThread() || asked.frame != frame || section == Section.NONE) return;
+		if (!asked.leaving && (asked.part == WHOLE_FRAME ? section != Section.VISUAL : asked.part != part)) return;
 		stopping = true;
 		throw new StuckError();
 	}
@@ -75,19 +99,40 @@ public final class FreezeGuard {
 
 	static boolean recover(long stuckFrame) {
 		if (section != Section.VISUAL || !ATTEMPTS.claim(System.nanoTime())) return false;
-		request = new Request(stuckFrame, false);
+		request = new Request(stuckFrame, WHOLE_FRAME, false);
+		return true;
+	}
+
+	// Dropping a packet or an entity is worse than skipping a frame, so it has to be the same one all the time.
+	// Counting how often it was seen leaves out the time the whole computer was busy or asleep.
+	static boolean stuckInGame(int times) {
+		long now = part;
+		if (section != Section.GAME || now != seenPart) {
+			seenPart = now;
+			seenTimes = 0;
+			return false;
+		}
+		if (++seenTimes < times) return false;
+		seenTimes = 0;
+		return true;
+	}
+
+	static boolean recoverGame() {
+		if (!ATTEMPTS.claim(System.nanoTime())) return false;
+		request = new Request(frame, seenPart, false);
 		return true;
 	}
 
 	static void leave(long stuckFrame) {
-		request = new Request(stuckFrame, true);
+		request = new Request(stuckFrame, WHOLE_FRAME, true);
 	}
 
 	// --- from the game loop
 
-	static void newFrame() {
+	static void newFrame(Minecraft mc) {
 		frame++;
 		request = null;
+		if (mc.level == null) menuFrame = -1;
 	}
 
 	// Leaving stopped something this frame. Don't run into it again before the world is closed.
@@ -96,54 +141,132 @@ public final class FreezeGuard {
 	}
 
 	// packets, tasks and ticks
-	public static void game(Runnable work) {
-		run(Section.GAME, work);
+	public static boolean game(Runnable work) {
+		return run(Section.GAME, null, work);
+	}
+
+	public static boolean game(Cause cause, Runnable work) {
+		return run(Section.GAME, cause, work);
 	}
 
 	// Anything that can be skipped without breaking the world. False if it was stopped or crashed.
 	public static boolean visual(Runnable work) {
-		return run(Section.VISUAL, work);
+		return run(Section.VISUAL, null, work);
 	}
 
-	private static boolean run(Section type, Runnable work) {
-		Section outer = section;
-		section = type;
-		try {
-			work.run();
-			if (!stopping) return true;
-			stopped(null); // the game caught it, like it does for particles
-			return false;
-		} catch (Throwable e) {
-			if (stopping) stopped(e);
-			else if (type == Section.VISUAL && mayRecover(e)) recovered("The game crashed", e);
-			else throw e;
-			return false;
-		} finally {
-			section = outer;
+	public static boolean visual(Cause cause, Runnable work) {
+		return run(Section.VISUAL, cause, work);
+	}
+
+	// The game can't go on without some of them, so those still disconnect.
+	public static void packet(Packet<?> packet, Runnable handle) {
+		if (!CrashCushion.onClientThread() || packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket
+			|| packet instanceof ClientboundStartConfigurationPacket || packet instanceof ClientboundDisconnectPacket) {
+			handle.run();
+		} else {
+			game(() -> true, handle);
 		}
 	}
 
-	private static void stopped(@Nullable Throwable e) {
+	// For something that was found to be the cause, but where the part around it has to be dropped too.
+	public static void blame(Cause cause) {
+		causeGone |= drop(cause);
+	}
+
+	private static boolean run(Section type, @Nullable Cause cause, Runnable work) {
+		Section outer = section;
+		section = type;
+		part++;
+		try {
+			work.run();
+			if (!stopping) return true;
+			if (outer != Section.NONE && leaving()) throw new StuckError();
+			stopped(null, cause); // the game caught it, like it does for particles
+			return false;
+		} catch (Throwable e) {
+			if (stopping) {
+				if (outer != Section.NONE && leaving()) throw e;
+				stopped(e, cause);
+			} else if (!crashed(e, cause)) {
+				throw e;
+			}
+			return false;
+		} finally {
+			section = outer;
+			part++;
+		}
+	}
+
+	private static boolean leaving() {
+		Request asked = request;
+		return asked != null && asked.leaving;
+	}
+
+	private static void stopped(@Nullable Throwable e, @Nullable Cause cause) {
 		stopping = false;
-		boolean leaving = request != null && request.leaving;
+		boolean leaving = leaving();
 		request = null;
 		if (leaving) {
 			leftFrame = frame;
 			CrashCushion.LOGGER.warn("Stopped what the game was stuck on");
 		} else {
+			drop(cause);
+			causeGone = false;
 			recovered("Stopped something that was stuck", e);
 			ConnectionGuard.recovered();
 		}
 	}
 
-	private static boolean mayRecover(Throwable e) {
-		return Config.recoverRendering && (e instanceof Exception || e instanceof StackOverflowError)
-			&& Minecraft.getInstance().level != null && ATTEMPTS.claim(System.nanoTime());
+	private static boolean crashed(Throwable e, @Nullable Cause cause) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!Config.recoverRendering || !survivable(e)) return false;
+		// a frame is drawn after the world is closed too, on the way to the menu
+		if (mc.level == null && !goingToMenu()) return false;
+		boolean gone = drop(cause) || causeGone;
+		causeGone = false;
+		if (!gone && !ATTEMPTS.claim(System.nanoTime()) && !backToMenu(mc)) return false;
+		recovered("The game crashed", e);
+		return true;
+	}
+
+	private static boolean survivable(Throwable e) {
+		int depth = 0;
+		for (Throwable cause = e; cause != null && depth++ < 50; cause = cause.getCause()) {
+			if (cause instanceof OutOfMemoryError) return false;
+		}
+		return e instanceof Exception || e instanceof StackOverflowError || e instanceof LinkageError;
+	}
+
+	// It keeps crashing on something that can't be dropped. Better to lose the world than the whole game.
+	private static boolean backToMenu(Minecraft mc) {
+		if (menuFrame >= 0) return goingToMenu();
+		menuFrame = frame;
+		mc.schedule(() -> ConnectionGuard.disconnect(mc, I18n.get("crashcushion.crashed")));
+		return true;
+	}
+
+	private static boolean goingToMenu() {
+		return menuFrame >= 0 && frame - menuFrame < LEAVE_FRAMES;
+	}
+
+	private static boolean drop(@Nullable Cause cause) {
+		if (cause == null) return false;
+		try {
+			return cause.drop();
+		} catch (RuntimeException e) {
+			CrashCushion.LOGGER.warn("Couldn't drop the cause", e);
+			return false;
+		}
 	}
 
 	private static void recovered(String what, @Nullable Throwable e) {
-		CrashCushion.LOGGER.error("{}, skipping it and carrying on", what, e);
 		Alert.RECOVERED.hit();
+		// a server can send broken things all the time
+		long now = System.nanoTime();
+		if (logged && now - lastLog < LOG_NANOS) return;
+		logged = true;
+		lastLog = now;
+		CrashCushion.LOGGER.error("{}, skipping it and carrying on", what, e);
 	}
 
 	// for the tests

@@ -54,10 +54,10 @@ public final class ConfigChecks {
 		assert Takeover.disableAll(kept, java.util.Map.of("tooManyParticles", true)).equals(kept.replaceFirst("true", "false"));
 		Path file = Files.createTempFile("crashcushion-settings", ".properties");
 		try {
-			Files.writeString(file, "freezeWatchdogSeconds=20\nstopSoundMaxPerTick=32\n");
+			Files.writeString(file, "lowFpsFrames=20\nstopSoundMaxPerTick=32\n");
 			Config.load(file);
 			assert Files.readString(file).contains("configFormat=1");
-			assert Config.freezeWatchdogSeconds == 20;
+			assert Config.lowFpsFrames == 20;
 			assert Config.stopSoundMaxPerTick == 32;
 			assert !Config.set(Config.class.getField("bundleFix"), "typo");
 			assert Config.bundleFix;
@@ -74,13 +74,13 @@ public final class ConfigChecks {
 			Config.Preset.LIGHT.apply();
 			Config.Preset.LIGHT.apply();
 			assert Config.entityDrawPoints == 9216;
-			assert Config.freezeWatchdogSeconds == 20;
+			assert Config.lowFpsFrames == 20;
 			Config.Preset.NORMAL.apply();
 			assert Config.entityDrawPoints == 6144;
 			for (var field : Config.entries()) {
 				if (Config.Preset.affects(field)) assert Config.get(field).equals(Config.DEFAULTS.get(field.getName()));
 			}
-			assert Config.freezeWatchdogSeconds == 20;
+			assert Config.lowFpsFrames == 20;
 			Config.restoreDefaults();
 			for (var field : Config.entries()) {
 				assert Config.get(field).equals(Config.DEFAULTS.get(field.getName()));

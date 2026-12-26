@@ -50,7 +50,7 @@ public class Config {
 	}
 
 	// General
-	@Entry(category = "General", label = "Show protection alerts", help = "Show a short message when a limit is reached. Turning this off hides messages, including the disconnect countdown, but keeps protections active.")
+	@Entry(category = "General", label = "Show protection alerts", help = "Show a short message when a limit is reached. Turning this off hides messages but keeps protections active.")
 	public static boolean hudStatus = true;
 	@Entry(category = "General", label = "Alert position", help = "Choose where alerts appear.")
 	public static HudPosition hudPosition = HudPosition.TOP_LEFT;
@@ -264,10 +264,6 @@ public class Config {
 	public static boolean loadingDisconnectButton = true;
 	@Entry(category = "Connection", label = "Hold Esc to disconnect", help = "Holding Esc for 3 seconds always leaves the server or world, even if a server keeps opening or closing screens.")
 	public static boolean holdEscToLeave = true;
-	@Entry(category = "Connection", label = "Disconnect on death and dimension loops", help = "Leaves multiplayer if you keep dying or changing dimension so fast that you can't open a menu to quit. Three times within three seconds starts the countdown.")
-	public static boolean dimensionLoopGuard = true;
-	@Entry(category = "Connection", label = "Loop timeout", help = "Seconds a death or dimension loop has to last before disconnecting. The countdown resets when it slows down.", min = 1, max = 600)
-	public static int dimensionLoopSeconds = 5;
 	@Entry(category = "Connection", label = "Disconnect at sustained low FPS", help = "Disconnects after consecutive slow frames in multiplayer. Resource reloads, loading screens and unfocused windows reset the count.")
 	public static boolean lowFpsDisconnect = true;
 	@Entry(category = "Connection", label = "Slow frame threshold in ms", help = "A frame taking this long or longer counts as slow. At 500 ms this is about 2 FPS. Higher values are more forgiving.", min = 50, max = 600000)
@@ -280,7 +276,7 @@ public class Config {
 	public static volatile int freezeWatchdogSeconds = 4;
 	@Entry(category = "Connection", label = "Seconds frozen before disconnecting while joining", help = "How long the game can go without a frame on the joining and dimension loading screens, where slow frames are normal. Zero never disconnects.", min = 0, max = 3600)
 	public static volatile int joiningFreezeSeconds = 30;
-	@Entry(category = "Connection", label = "Recover from freezes and crashes", help = "Skips the frame or particles that froze or crashed the game, resets rendering and keeps you in the world. Works once every 30 seconds, and not for every freeze.")
+	@Entry(category = "Connection", label = "Recover from freezes and crashes", help = "Drops whatever froze or crashed the game, such as a packet, an entity or one frame, and keeps you in the world. If it still keeps crashing, you go back to the menu. It can't save every freeze.")
 	public static volatile boolean recoverRendering = true;
 	@Entry(category = "Connection", label = "Seconds frozen before recovering", help = "How long the game can go without a frame before it tries to recover. Keep this below the disconnect time, or it disconnects first.", min = 1, max = 3600)
 	public static volatile int recoverSeconds = 2;
