@@ -63,7 +63,7 @@ We recommend using this mod alongside [Lumen Tooltips](https://modrinth.com/mod/
 
 ## Reporting bugs
 
-Include the Minecraft version, mod list, log and how to make it happen. You don't have to write a formal report on GitHub, a simple explanation in the Discord is fine.
+Include the Minecraft version and how to reproduce it. You don't have to write a formal report on GitHub, a simple explanation in the Discord is fine. You can also report additional crashes for us to fix.
 
 ## Contributing
 
