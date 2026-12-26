@@ -1,0 +1,12 @@
+.gradle/
+build/
+run/
+/logs/
+out/
+.idea/
+*.iml
+.vscode/
+bin/
+# notes, backups, test mods and local scripts that stay off GitHub
+/private/
+/net/

@@ -1,0 +1,104 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+}
+
+def mc = project.minecraft_version
+def legacy = mc == '1.21.11'
+apply plugin: legacy ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+def targets = [
+	'1.21.11': ['0.141.7', '17.0.0'],
+	'26.1': ['0.145.1', '18.0.2'],
+	'26.1.1': ['0.145.4', '18.0.2'],
+	'26.1.2': ['0.155.4', '18.0.2'],
+	'26.2': ['0.152.1', '20.0.3'],
+	'26.3': ['0.166.2', '21.0.0'],
+	'26.4': ['0.169.2', '22.0.0-beta.2'],
+	'26.4.1': ['0.170.0', '22.0.0-beta.2']
+]
+if (!targets.containsKey(mc)) throw new GradleException("Unsupported Minecraft version $mc")
+def (api, menu) = targets[mc]
+def jdk = legacy ? 21 : 25
+layout.buildDirectory = file("build/$mc")
+apply from: 'gradle/compat.gradle'
+
+base {
+	archivesName = "crashcushion-mc${mc}"
+}
+
+loom {
+	mods {
+		"crashcushion" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+repositories {
+	maven { url = "https://maven.terraformersmc.com/releases/" }
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	if (legacy) mappings loom.officialMojangMappings()
+	def runtime = legacy ? 'modImplementation' : 'implementation'
+	add(runtime, "net.fabricmc:fabric-loader:${project.loader_version}")
+	add(runtime, "net.fabricmc.fabric-api:fabric-api:${api}+${mc}")
+	add(legacy ? 'modCompileOnly' : 'compileOnly', "com.terraformersmc:modmenu:${menu}") { transitive = false }
+}
+
+jar {
+	from('LICENSE') { rename { 'LICENSE_crashcushion' } }
+	// The tests stop if a patch doesn't fit the game. For players, another mod that changed the same
+	// code should only cost them that one patch, not the whole game.
+	// -Pstrict keeps the jar as strict as the tests, to check that every patch fits.
+	def strict = project.hasProperty('strict')
+	inputs.property 'strict', strict
+	if (!strict) filesMatching('crashcushion.mixins.json') {
+		filter { it.replace('"required": true', '"required": false').replace('"defaultRequire": 1', '"defaultRequire": 0') }
+	}
+}
+
+// The oldest Fabric Loader that works. Fabric API for 26.4+ needs 0.20.x.
+def minimumLoader = mc in ['26.4', '26.4.1'] ? project.loader_version : '0.19.5'
+processResources {
+	inputs.property "minimumLoader", minimumLoader
+	def version = project.version
+	inputs.property "version", version
+	inputs.property "minecraft", mc
+
+	filesMatching("fabric.mod.json") {
+		expand version: version, minecraft: mc, javaVersion: jdk, minimumLoader: minimumLoader
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = jdk
+}
+
+java {
+	sourceCompatibility = JavaVersion.toVersion(jdk)
+	targetCompatibility = JavaVersion.toVersion(jdk)
+}
+
+sourceSets {
+	guardTest {
+		compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+		runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+	}
+}
+
+def guardChecks = tasks.register('guardChecks', JavaExec) {
+	classpath = sourceSets.guardTest.runtimeClasspath
+	mainClass = 'com.crashcushion.guard.GuardChecks'
+	enableAssertions = true
+}
+check.dependsOn guardChecks
+
+// The tests that start the game are in a private repo, since they show how to crash people without the mod.
+def tests = file('../CrashCushion-tests/tests.gradle')
+if (tests.isFile()) {
+	ext.target = [mc: mc, legacy: legacy, api: api]
+	apply from: tests
+}

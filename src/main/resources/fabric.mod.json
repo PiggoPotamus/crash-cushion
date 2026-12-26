@@ -1,0 +1,47 @@
+{
+	"schemaVersion": 1,
+	"id": "crashcushion",
+	"version": "${version}",
+	"name": "Crash Cushion",
+	"description": "Client-side limits for expensive rendering, sounds and server messages, plus fixes for common Minecraft crashes.",
+	"contact": {
+		"homepage": "https://discord.gg/WGV6eHpdBA",
+		"issues": "https://discord.gg/WGV6eHpdBA",
+		"sources": "https://github.com/PiggoPotamus/crash-cushion"
+	},
+	"authors": [
+		"PiggoPotamus"
+	],
+	"license": "GPL-3.0-only",
+	"environment": "client",
+	"entrypoints": {
+		"preLaunch": [
+			"com.crashcushion.Takeover"
+		],
+		"client": [
+			"com.crashcushion.CrashCushion"
+		],
+		"modmenu": [
+			"com.crashcushion.ModMenuIntegration"
+		]
+	},
+	"accessWidener": "crashcushion.accesswidener",
+	"mixins": [
+		{ "config": "crashcushion.displaytext.mixins.json", "environment": "client" },
+		{
+			"config": "crashcushion.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=${minimumLoader}",
+		"minecraft": "${minecraft}",
+		"java": ">=${javaVersion}",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*",
+		"packetfixer": "*"
+	},
+	"icon": "assets/crashcushion/icon.png"
+}

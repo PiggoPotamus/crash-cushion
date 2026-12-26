@@ -1,0 +1,22 @@
+{
+	"required": true,
+	"package": "com.crashcushion.displaytext.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BitmapGlyphMixin",
+		"BufferBuilderMixin",
+		"FontManagerMixin",
+		"FontSetMixin",
+		"FrustumAccessor",
+		"GlyphInstanceMixin",
+		"SheetGlyphMixin",
+		"TextDisplayMixin",
+		"TextDisplayRendererMixin",
+		"TextDisplayStateMixin",
+		"TextFeatureRendererMixin",
+		"VisibleEntityMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

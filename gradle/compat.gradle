@@ -1,0 +1,138 @@
+// Keep API renames out of the shared Minecraft 26.3 sources.
+def mc = project.minecraft_version
+def early = mc in ['1.21.11', '26.1', '26.1.1', '26.1.2']
+def modern = mc in ['26.4', '26.4.1']
+def legacy = mc == '1.21.11'
+def oldRenderer = early || mc == '26.2'
+// The text display code needs the text renderer from 26.3.
+ext.newText = !oldRenderer
+def widener = "src/accesswidener/${modern ? '26.4' : '26.3'}"
+if (newText) loom.accessWidenerPath = file("$widener/crashcushion.accesswidener")
+// 26.3 introduced the SDL and RenderPearl paths. Mojang fixed MC-313113,
+// MC-310211 and MC-313342 in 26.4.
+def omit = mc == '26.3' ? [] : ['ClipboardManagerMixin', 'GuiRendererMixin']
+if (modern) omit += ['CreakingHeartBlockMixin', 'MerchantScreenMixin']
+if (legacy) omit += ['ClientClockManagerMixin', 'BundleContentsMixin', 'BundleSelectedItemSpecialRendererMixin', 'ClientBundleTooltipMixin', 'EntityFluidInteractionMixin', 'BundleContentsMutableMixin']
+if (oldRenderer) omit += ['ChunkBlockEntityInfoMixin', 'PostEffectsMixin'] // /posteffect came in 26.3
+// Recovering a frame needs the renderer from 26.3.
+if (oldRenderer) omit += ['RecoverBlockEntityMixin', 'RecoverEntityMixin', 'RecoverFrameMixin', 'RecoverGuiMixin', 'RecoverLetterMixin', 'RecoverParticleMixin', 'RecoverPassMixin', 'RecoverPickMixin', 'RecoverTextMixin', 'RecoverVerticesMixin']
+if (early) omit += 'GeyserEruptionParticleMixin' // sulfur geysers came in 26.2
+def variants = tasks.register('prepareSources', Sync) {
+	inputs.property 'target', mc
+	if (modern) from 'src/modern/java'
+	if (early) from('src/early/java') {
+		if (legacy) filter { it.replace('"extractLevel"', '"renderLevel"') }
+	}
+	if (oldRenderer && !legacy) from 'src/oldBundle/java'
+	from('src/main/java') {
+		if (modern) exclude '**/DebugScreenOverlayMixin.java'
+		if (legacy) exclude '**/BadBundles.java', '**/ClockGuard.java'
+		if (oldRenderer) exclude '**/BundleContentsMutableMixin.java'
+		if (early) exclude '**/LevelExtractorMixin.java'
+		if (!newText) exclude '**/displaytext/**'
+		if (oldRenderer) exclude '**/RenderReset.java'
+		omit.each { exclude "**/${it}.java" }
+		filteringCharset = 'UTF-8'
+		filter { String line ->
+			if (modern) {
+				if (line.contains('ReadOnlyScoreInfo;formatValue')) line = line.replace('"extractRenderState"', '"extractContents"')
+				line = line.replace('contents.visit(', 'contents.visitUnbounded(')
+						.replace('com.mojang.renderpearl.api.pipeline.RenderPipeline', 'net.minecraft.client.gui.GuiPipeline')
+						.replace('RenderPipeline guiPipeline()', 'GuiPipeline guiPipeline()')
+						.replace('part.getString()', 'part.getString(Integer.MAX_VALUE)')
+						.replace('.visible = visible;', '.setVisible(visible);')
+					.replace('graphics, int mouseX, int mouseY, float a)', 'graphics)')
+					.replace('graphics, mouseX, mouseY, a)', 'graphics)')
+					.replace('graphics, DeltaTracker delta)', 'graphics)')
+					.replace('graphics, int mouseX, int mouseY, float a, CallbackInfo ci)', 'graphics, CallbackInfo ci)')
+					.replace('.visit(', '.visitWithoutResult(').replace('false, 0).visitWithoutResult(', 'false, 0).visit(') // text for the font kept its name
+					.replace('com.mojang.renderpearl.api.vertex.', 'com.mojang.blaze3d.vertex.')
+					.replace('import net.minecraft.client.renderer.texture.DynamicTexture;', 'import net.minecraft.client.renderer.texture.ExternalTextureProvider;\nimport net.minecraft.client.renderer.texture.TextureResources;')
+					.replace('.register(id, new DynamicTexture(id::toString, image));', '.registerProvider(id, new ExternalTextureProvider(TextureResources.from2dImage(id::toString, image)));\n\t\t\timage.close();')
+					.replace('"visit(Lnet/', '"visitUnbounded(Lnet/')
+					.replace('|| packet.playerKnockback().map(PacketGuard::badMotion).orElse(false)) {', ') {')
+			}
+			if (!newText && line.contains('label = "Optimise text displays"')) return null
+			if (oldRenderer) {
+				line = line.replace('recoverRendering = true', 'recoverRendering = false') // it can't work there
+					.replace('isKeyDown(InputConstants', 'isKeyDown(mc.getWindow(), InputConstants')
+				if (line.contains('label = "Chunk ban fix"')) return null
+				if (line.contains('label = "Recover from freezes and crashes"') || line.contains('label = "Seconds frozen before recovering"')) return null
+				line = line.replace('@Mixin(BundleContents.class)', '@Mixin(BundleContents.Mutable.class)')
+					.replace('method = "asMutable"', 'method = "<init>"')
+					.replace('Lnet/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket;', 'Lnet/minecraft/world/entity/PositionMoveRotation;')
+					.replace('Iterable<AdvancementHolder>', 'java.util.Collection<AdvancementHolder>')
+					.replace('update.added()', 'update.getAdded()').replace('update.removed()', 'update.getRemoved()')
+					.replace('update.progress()', 'update.getProgress()').replace('update.showAdvancements()', 'update.shouldShowAdvancements()')
+					.replace('sync.yRot(), sync.xRot()', 'sync.values().yRot(), sync.values().xRot()')
+					.replace('sync.position().endPosition()', 'sync.values().position()')
+					.replace('move.getPositionDelta().decode(codec).endPosition()', 'codec.decode(move.getXa(), move.getYa(), move.getZa())')
+					.replace('packet.movingTo().position()', 'packet.position()')
+					.replace('block.getInterpolatedBoundingBox(1)', 'block.getBoundingBox()')
+					.replace('double z, float partialTicks, long fadeDuration)', 'double z)')
+					.replace('packet.entityIds()', 'packet.getEntityIds()')
+					.replace('packet.count()', 'packet.getCount()')
+					.replace('ClientboundLevelParticlesPacket;count()', 'ClientboundLevelParticlesPacket;getCount()')
+			}
+			if (early) {
+				if (line == 'import net.minecraft.world.entity.EntityTypes;') return null
+				line = line.replace('extractNameTags(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;FDD)V', 'extractRenderState(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;F)V')
+					.replace('ReadOnlyScoreInfo;formatValue(', 'ReadOnlyScoreInfo;safeFormatValue(Lnet/minecraft/world/scores/ReadOnlyScoreInfo;')
+					.replace('breakProgress, boolean global,', 'breakProgress,')
+					.replace('EntityTypes.', 'EntityType.')
+					.replace('monster.cubemob.AbstractCubeMob', 'monster.Slime').replace('AbstractCubeMob', 'Slime')
+					.replace('.gui.overlay()', '.getOverlay()').replace('.gui.screen()', '.screen').replace('.gui.setScreen(', '.setScreen(')
+					.replace('import net.minecraft.client.gui.Hud;', 'import net.minecraft.client.gui.Gui;')
+					.replace('@Mixin(Hud.class)', '@Mixin(Gui.class)')
+			}
+			if (legacy) {
+				if (line.contains('label = "Prevent bundle crashes"')) return null
+				if (line.contains('BadBundles.addWarning') || line.contains('label = "Bundle tooltip warning"')) return null
+				line = line.replace('GuiGraphicsExtractor', 'GuiGraphics')
+					.replace('self.getPos().x(), self.getPos().z()', 'self.getPos().x, self.getPos().z')
+					.replace('@Inject(method = "extractRenderState"', '@Inject(method = "render"')
+					.replace('method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/scores/', 'method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/scores/')
+					.replace('void extractRenderState(', 'void render(').replace('super.extractRenderState(', 'super.render(')
+					.replace('"extractRenderStateWithTooltipAndSubtitles"', '"renderWithTooltipAndSubtitles"')
+					.replace('"extractLines"', '"renderLines"')
+					.replace('extractPlayerHealth', 'renderPlayerHealth')
+					.replace('extractFood', 'renderFood')
+					.replace('method = "extractContents"', 'method = "renderContents"')
+					.replace('method = "extractBackground", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getItem', 'method = "renderBg", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getItem')
+					.replace('extractSelectedItemName', 'renderSelectedItemName')
+					.replace('graphics.text(', 'graphics.drawString(')
+					.replace('graphics.centeredText(', 'graphics.drawCenteredString(')
+					.replace('state.level.CameraRenderState', 'state.CameraRenderState')
+					.replace('state/level/CameraRenderState', 'state/CameraRenderState')
+					.replace('ClientCommands', 'ClientCommandManager')
+					.replace('SignText text, CallbackInfo ci)', 'boolean front, CallbackInfo ci)')
+					.replace('drawSignText(text, state.blockPos,', 'drawSignText(front ? state.frontText : state.backText, state.blockPos,')
+					.replace('lambda$create$0', 'method_68847')
+					.replace('lambda$submitSignText$0', 'method_65819')
+					.replace('lambda$tick$1', 'method_75840')
+					.replace('lambda$displayScoreboardSidebar$1', 'method_55439')
+					.replace('motionPacket.movement()', 'motionPacket.getMovement()')
+					.replace('motionId = packet.id()', 'motionId = packet.getId()')
+			}
+			return line
+		}
+	}
+	into layout.buildDirectory.dir('generated/main')
+}
+sourceSets.main.java.setSrcDirs([variants])
+processResources {
+	if (newText) from widener
+	else {
+		exclude 'crashcushion.displaytext.mixins.json'
+		filesMatching('fabric.mod.json') {
+			filter { it.contains('crashcushion.accesswidener') || it.contains('crashcushion.displaytext.mixins.json') ? null : it }
+		}
+	}
+	filesMatching('crashcushion.mixins.json') {
+		filter { String line ->
+			if (early && line.contains('"LevelExtractorMixin"')) return line.replace('"LevelExtractorMixin"', '"LevelExtractorMixin", "EntityVisibilityMixin"')
+			if (omit.any { line.contains('"' + it + '"') }) return null
+			return legacy ? line.replace('JAVA_25', 'JAVA_21') : line
+		}
+	}
+}

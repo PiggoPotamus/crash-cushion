@@ -1,0 +1,362 @@
+package com.crashcushion.mixin;
+
+import com.crashcushion.Alert;
+import com.crashcushion.Config;
+import com.crashcushion.guard.AdvancementGuard;
+import com.crashcushion.guard.BlockEntityGuard;
+import com.crashcushion.guard.ConnectionGuard;
+import com.crashcushion.guard.EntityGuard;
+import com.crashcushion.guard.FreezeGuard;
+import com.crashcushion.guard.PacketGuard;
+import com.crashcushion.guard.ParticleGuard;
+import com.crashcushion.guard.RecipeGuard;
+import com.crashcushion.guard.RotationGuard;
+import com.crashcushion.guard.SoundGuard;
+import com.crashcushion.guard.TabListGuard;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import java.util.Collection;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.client.ClientRecipeBook;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.WinScreen;
+import net.minecraft.client.multiplayer.ClientAdvancements;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
+import net.minecraft.network.protocol.game.ClientboundMountScreenOpenPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveMinecartPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
+import net.minecraft.network.protocol.game.ClientboundProjectilePowerPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityLinkPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ClientPacketListener.class)
+public abstract class ClientPacketListenerMixin {
+	@Shadow private ClientLevel level;
+
+	@Unique
+	private static final String ENSURE = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V";
+
+	// checked on the network thread so dropped messages never get queued for the main thread.
+	// signed player chat is left alone, skipping one would break the chat signature chain
+	@Inject(method = {"handleSystemChat", "handleDisguisedChat"}, at = @At("HEAD"), cancellable = true)
+	private void crashcushion$chat(CallbackInfo ci) {
+		if (!Minecraft.getInstance().isSameThread() && PacketGuard.blockChat()) ci.cancel();
+	}
+
+	// Any change to the player list makes the cached, sorted tab list stale (see TabListGuard).
+	@Inject(method = {"handlePlayerInfoUpdate", "handlePlayerInfoRemove"}, at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	private void crashcushion$playerListChanged(CallbackInfo ci) {
+		TabListGuard.changed();
+	}
+
+	@Inject(method = "handleAddEntity", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$addEntity(ClientboundAddEntityPacket packet, CallbackInfo ci) {
+		if (Config.teleportGuard && PacketGuard.badPosition(packet.getX(), packet.getY(), packet.getZ())) {
+			Alert.PACKET.hit();
+			ci.cancel();
+		} else if (EntityGuard.holdSpawn(level, packet)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "handleSetEntityData", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$entityData(ClientboundSetEntityDataPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.id(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleSetEquipment", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$equipment(ClientboundSetEquipmentPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.getEntity(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleUpdateAttributes", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$attributes(ClientboundUpdateAttributesPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.getEntityId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleTeleportEntity", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$teleport(ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.id(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleEntityPositionSync", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$positionSync(ClientboundEntityPositionSyncPacket sync, CallbackInfo ci) {
+		// Later moves count from this position, so ignore it before vanilla remembers it.
+		if (crashcushion$badTarget(sync.position().endPosition()) || EntityGuard.holdFollowup(sync.id(), sync)) ci.cancel();
+	}
+
+	// Vanilla copies this one straight into the old position too, which the camera reads.
+	@Inject(method = "handleMoveVehicle", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$moveVehicle(ClientboundMoveVehiclePacket packet, CallbackInfo ci) {
+		if (crashcushion$badTarget(packet.movingTo().position())) ci.cancel();
+	}
+
+	@Unique
+	private static boolean crashcushion$badTarget(Vec3 position) {
+		if (!Config.teleportGuard || !PacketGuard.badPosition(position)) return false;
+		Alert.PACKET.hit();
+		return true;
+	}
+
+	@Inject(method = "handleMoveEntity", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$moveEntity(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(((MoveEntityPacketAccessor) packet).crashcushion$entityId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleRotateMob", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$rotateHead(ClientboundRotateHeadPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(((RotateHeadPacketAccessor) packet).crashcushion$entityId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleMinecartAlongTrack", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$minecart(ClientboundMoveMinecartPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.entityId(), packet)) ci.cancel();
+	}
+
+	@WrapOperation(method = "handleMinecartAlongTrack", at = @At(value = "INVOKE", target = "Ljava/util/List;addAll(Ljava/util/Collection;)Z"))
+	private boolean crashcushion$limitSteps(List<Object> waiting, Collection<Object> steps, Operation<Boolean> original) {
+		return !PacketGuard.tooManySteps(waiting.size(), steps.size()) && original.call(waiting, steps);
+	}
+
+	@WrapOperation(method = "readSectionList", at = @At(value = "INVOKE", target = "Ljava/util/Iterator;next()Ljava/lang/Object;"))
+	private Object crashcushion$light(Iterator<byte[]> light, Operation<Object> original) {
+		return Config.vanillaCrashFixes ? PacketGuard.nextLight(light) : original.call(light);
+	}
+
+	@Inject(method = "handleUpdateMobEffect", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$addEffect(ClientboundUpdateMobEffectPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.getEntityId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleRemoveMobEffect", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$removeEffect(ClientboundRemoveMobEffectPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.entityId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleEntityLinkPacket", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$leash(ClientboundSetEntityLinkPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.getSourceId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleProjectilePowerPacket", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$projectilePower(ClientboundProjectilePowerPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdFollowup(packet.getId(), packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleSetEntityMotion", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$motion(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
+		int motionId = packet.id();
+		if (EntityGuard.holdFollowup(motionId, packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleSetEntityPassengersPacket", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$passengers(ClientboundSetPassengersPacket packet, CallbackInfo ci) {
+		if (EntityGuard.holdPassengers(packet)) ci.cancel();
+	}
+
+	@WrapOperation(method = "handleSetEntityPassengersPacket", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z"))
+	private boolean crashcushion$limitPile(Entity rider, Entity vehicle, boolean force, boolean events, Operation<Boolean> original) {
+		return !PacketGuard.pileTooHigh(rider, vehicle) && original.call(rider, vehicle, force, events);
+	}
+
+	@Inject(method = "handleRemoveEntities", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	private void crashcushion$remove(ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
+		packet.entityIds().forEach(EntityGuard::onRemove);
+	}
+
+	@Inject(method = "handleRespawn", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	private void crashcushion$respawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
+		if (level == null) return;
+		var player = Minecraft.getInstance().player;
+		boolean died = player != null && player.isDeadOrDying();
+		ConnectionGuard.onRespawn(died || packet.commonPlayerSpawnInfo().dimension() != level.dimension());
+	}
+
+	@Inject(method = "handleLogin", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	private void crashcushion$login(ClientboundLoginPacket packet, CallbackInfo ci) {
+		ConnectionGuard.onLogin(((ClientPacketListener) (Object) this).getConnection());
+	}
+
+	@Inject(method = "handleStopSoundEvent", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$stopSound(ClientboundStopSoundPacket packet, CallbackInfo ci) {
+		if (SoundGuard.blockStop(packet.getName(), packet.getSource())) ci.cancel();
+	}
+
+	@Inject(method = "handleBlockEntityData", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$blockEntityData(ClientboundBlockEntityDataPacket packet, CallbackInfo ci) {
+		if (BlockEntityGuard.holdUpdate(level, packet)) ci.cancel();
+	}
+
+	// Runs twice per packet: on the network thread, which only queues it, and then on the client thread.
+	@WrapMethod(method = "handleParticleEvent")
+	private void crashcushion$particlePacket(ClientboundLevelParticlesPacket packet, Operation<Void> original) {
+		if (!Minecraft.getInstance().isSameThread()) {
+			if (ParticleGuard.allowIncoming()) original.call(packet);
+			return;
+		}
+		if (!ParticleGuard.beginPacket(packet.count())) return;
+		try {
+			if (!FreezeGuard.visual(() -> original.call(packet))) Minecraft.getInstance().particleEngine.clearParticles();
+		} finally {
+			ParticleGuard.endPacket();
+		}
+	}
+
+	@ModifyExpressionValue(method = "handleParticleEvent", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundLevelParticlesPacket;count()I"))
+	private int crashcushion$particleCount(int count) {
+		FreezeGuard.check(); // asked for again before every particle
+		return ParticleGuard.packetCount(count);
+	}
+
+	@Inject(method = "handleLevelEvent", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$levelEvent(ClientboundLevelEventPacket packet, CallbackInfo ci) {
+		if (!packet.isGlobalEvent() && !ParticleGuard.allowLevelEvent(packet.getType())) ci.cancel();
+	}
+
+	@Unique private final AdvancementGuard crashcushion$advancements = new AdvancementGuard();
+
+	@Shadow public abstract ClientAdvancements getAdvancements();
+
+	@WrapOperation(method = "handleUpdateAdvancementsPacket", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientAdvancements;update(Lnet/minecraft/network/protocol/game/ClientboundUpdateAdvancementsPacket;)V"))
+	private void crashcushion$batch(ClientAdvancements tree, ClientboundUpdateAdvancementsPacket update, Operation<Void> original) {
+		crashcushion$advancements.accept(update, packet -> original.call(tree, packet));
+	}
+
+	@Inject(method = "handleSelectAdvancementsTab", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	private void crashcushion$beforeTab(CallbackInfo ci) {
+		crashcushion$advancements.flush(getAdvancements()::update);
+	}
+
+	@Inject(method = "tick", at = @At("HEAD"))
+	private void crashcushion$flushProgress(CallbackInfo ci) {
+		crashcushion$advancements.tick(getAdvancements()::update);
+	}
+
+	@WrapMethod(method = "refreshRecipeBook")
+	private void crashcushion$refreshLater(ClientRecipeBook recipeBook, Operation<Void> original) {
+		if (!RecipeGuard.defer((ClientPacketListener) (Object) this, () -> original.call(recipeBook))) original.call(recipeBook);
+	}
+
+	@Inject(method = "handleExplosion", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$explosion(ClientboundExplodePacket packet, CallbackInfo ci) {
+		if (!Config.explosionGuard) return;
+		if (PacketGuard.badPosition(packet.center()) || !Float.isFinite(packet.radius()) || packet.radius() < 0
+			|| packet.playerKnockback().map(PacketGuard::badMotion).orElse(false)) {
+			Alert.PACKET.hit();
+			ci.cancel();
+		}
+	}
+
+	@ModifyExpressionValue(method = "handleExplosion", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundExplodePacket;blockCount()I"))
+	private int crashcushion$explosionBlocks(int original) {
+		return Config.explosionGuard ? Math.clamp(original, 0, 2048) : original;
+	}
+
+	@ModifyExpressionValue(method = "handleExplosion", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundExplodePacket;radius()F"))
+	private float crashcushion$explosionRadius(float original) {
+		return Config.explosionGuard ? Math.min(original, 256.0F) : original;
+	}
+
+	// Every request loads the credits again, even while they are already playing.
+	@Inject(method = "handleGameEvent", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$credits(ClientboundGameEventPacket packet, CallbackInfo ci) {
+		if (!Config.vanillaCrashFixes || packet.getEvent() != ClientboundGameEventPacket.WIN_GAME) return;
+		if (!(Minecraft.getInstance().gui.screen() instanceof WinScreen)) return;
+		Alert.PACKET.hit();
+		ci.cancel();
+	}
+
+	// Every column is three slots. The widest vanilla mount has 5.
+	@Inject(method = "handleMountScreenOpen", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$mountScreen(ClientboundMountScreenOpenPacket packet, CallbackInfo ci) {
+		if (!PacketGuard.badMountColumns(packet.getInventoryColumns())) return;
+		Alert.PACKET.hit();
+		ci.cancel();
+	}
+
+	@Inject(method = "handleSoundEvent", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$sound(ClientboundSoundPacket packet, CallbackInfo ci) {
+		if (SoundGuard.invalid(packet.getVolume(), packet.getPitch()) || SoundGuard.blockStart(packet.getSound(), packet.getSeed())) ci.cancel();
+	}
+
+	@Inject(method = "handleSoundEntityEvent", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$entitySound(ClientboundSoundEntityPacket packet, CallbackInfo ci) {
+		if (SoundGuard.invalid(packet.getVolume(), packet.getPitch()) || SoundGuard.blockStart(packet.getSound(), packet.getSeed())) ci.cancel();
+	}
+
+	@Inject(method = "handleEntityEvent", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$totem(ClientboundEntityEventPacket packet, CallbackInfo ci) {
+		if (packet.getEventId() == 35 && PacketGuard.blockTotem()) ci.cancel();
+	}
+
+	@Inject(method = "handleMapItemData", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$maps(ClientboundMapItemDataPacket packet, CallbackInfo ci) {
+		if (level != null && level.getMapData(packet.mapId()) == null
+			&& PacketGuard.blockNewMap(((ClientLevelAccessor) level).crashcushion$mapData().size())) {
+			ci.cancel();
+		}
+	}
+
+	// Keep vanilla interpolation, movement, relative flags and acknowledgements. This runs for the
+	// new position and again for the old one that frames are drawn from.
+	@WrapOperation(method = "setValuesFromPositionPacket", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/PositionMoveRotation;calculateAbsolute(Lnet/minecraft/world/entity/PositionMoveRotation;Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)Lnet/minecraft/world/entity/PositionMoveRotation;"))
+	private static PositionMoveRotation crashcushion$move(PositionMoveRotation base, PositionMoveRotation change, Set<Relative> flags, Operation<PositionMoveRotation> original) {
+		return PacketGuard.sanitize(base, original.call(base, RotationGuard.sanitize(base, change, flags), flags));
+	}
+
+	@WrapOperation(method = "handleRotatePlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/PositionMoveRotation;calculateAbsolute(Lnet/minecraft/world/entity/PositionMoveRotation;Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)Lnet/minecraft/world/entity/PositionMoveRotation;"))
+	private PositionMoveRotation crashcushion$rotate(PositionMoveRotation base, PositionMoveRotation change, Set<Relative> flags, Operation<PositionMoveRotation> original) {
+		return original.call(base, RotationGuard.sanitize(base, change, flags), flags);
+	}
+
+	@ModifyExpressionValue(method = "handleEntityPositionSync", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket;yRot()F"))
+	private float crashcushion$syncYRot(float rot, @Local Entity entity, @Local(argsOnly = true) ClientboundEntityPositionSyncPacket sync) {
+		return RotationGuard.reject(sync.yRot(), sync.xRot()) ? entity.getYRot() : rot;
+	}
+
+	@ModifyExpressionValue(method = "handleEntityPositionSync", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket;xRot()F"))
+	private float crashcushion$syncXRot(float rot, @Local Entity entity, @Local(argsOnly = true) ClientboundEntityPositionSyncPacket sync) {
+		return RotationGuard.reject(sync.yRot(), sync.xRot()) ? entity.getXRot() : rot;
+	}
+}

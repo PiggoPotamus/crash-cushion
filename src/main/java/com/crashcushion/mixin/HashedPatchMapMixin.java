@@ -1,0 +1,24 @@
+package com.crashcushion.mixin;
+
+import com.crashcushion.CrashCushion;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.crashcushion.Config;
+import net.minecraft.network.HashedPatchMap;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+// MC-306074: clicking an item in a container hashes all its components, and one that can't be encoded
+// crashes the game. A wrong hash is harmless: the server just sends the slot again.
+@Mixin(HashedPatchMap.class)
+public abstract class HashedPatchMapMixin {
+	@WrapOperation(method = {"lambda$create$0", "matches"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/network/HashedPatchMap$HashGenerator;apply(Ljava/lang/Object;)Ljava/lang/Object;"))
+	private static Object crashcushion$safeHash(HashedPatchMap.HashGenerator hasher, Object component, Operation<Object> original) {
+		if (!Config.vanillaCrashFixes || !CrashCushion.onClientThread()) return original.call(hasher, component);
+		try {
+			return original.call(hasher, component);
+		} catch (RuntimeException e) {
+			return 0;
+		}
+	}
+}

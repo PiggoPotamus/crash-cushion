@@ -1,0 +1,44 @@
+package com.crashcushion.guard;
+
+import java.util.StringJoiner;
+
+// Recent frame times. The game slows itself down on purpose when you're AFK (10 FPS after ten
+// minutes) or picked a low FPS limit, and that must never look like lag.
+final class FrameTimes {
+	private static final int KEPT = 20;
+	private final double[] recent = new double[KEPT];
+	private int count;
+	private double average;
+	private double limitMs;
+
+	void add(double ms, int fpsLimit) {
+		limitMs = fpsLimit <= 0 ? 0 : 1000.0 / fpsLimit;
+		average = average * 0.8 + ms * 0.2;
+		recent[count++ % KEPT] = ms;
+	}
+
+	// a pause is not a slow frame. The recent ones stay for the disconnect report
+	void pause() {
+		average = 0;
+	}
+
+	void clear() {
+		pause();
+		count = 0;
+	}
+
+	boolean averageBelow(int fps) {
+		return fps > 0 && average > Math.max(1000.0 / fps, limitMs * 1.25);
+	}
+
+	boolean isSlow(double ms, int slowMs) {
+		return ms >= Math.max(slowMs, limitMs * 1.5);
+	}
+
+	String summary() {
+		int first = Math.max(0, count - KEPT);
+		StringJoiner text = new StringJoiner(" ");
+		for (int i = first; i < count; i++) text.add(Long.toString(Math.round(recent[i % KEPT])));
+		return count == 0 ? "none" : text.toString();
+	}
+}

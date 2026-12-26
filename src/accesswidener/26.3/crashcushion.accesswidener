@@ -1,0 +1,29 @@
+accessWidener	v1	official
+
+accessible	class	net/minecraft/client/renderer/feature/TextFeatureRenderer$GlyphRenderer
+accessible	field	net/minecraft/client/renderer/feature/TextFeatureRenderer$GlyphRenderer	displayMode	Lnet/minecraft/client/gui/Font$DisplayMode;
+accessible	class	net/minecraft/client/gui/font/providers/BitmapProvider$ImageDataHolder
+accessible	field	net/minecraft/client/gui/font/providers/BitmapProvider$ImageDataHolder	image	Lcom/mojang/blaze3d/platform/NativeImage;
+
+accessible	field	net/minecraft/client/renderer/GameRenderer	guiRenderer	Lnet/minecraft/client/gui/render/GuiRenderer;
+accessible	field	net/minecraft/client/renderer/GameRenderer	fogRenderer	Lnet/minecraft/client/renderer/fog/FogRenderer;
+accessible	field	net/minecraft/client/renderer/GameRenderer	resourcePool	Lcom/mojang/blaze3d/resource/CrossFrameResourcePool;
+accessible	field	net/minecraft/client/renderer/GameRenderer	handAndScreenSubmitNodeStorage	Lnet/minecraft/client/renderer/SubmitNodeStorage;
+mutable	field	net/minecraft/client/renderer/GameRenderer	handAndScreenSubmitNodeStorage	Lnet/minecraft/client/renderer/SubmitNodeStorage;
+accessible	field	net/minecraft/client/renderer/LevelRenderer	submitNodeStorage	Lnet/minecraft/client/renderer/SubmitNodeStorage;
+mutable	field	net/minecraft/client/renderer/LevelRenderer	submitNodeStorage	Lnet/minecraft/client/renderer/SubmitNodeStorage;
+accessible	field	net/minecraft/client/renderer/LevelRenderer	targets	Lnet/minecraft/client/renderer/LevelTargetBundle;
+accessible	field	net/minecraft/client/renderer/feature/FeatureRenderDispatcher	preparedFrame	Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;
+accessible	field	net/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame	context	Lnet/minecraft/client/renderer/feature/FeatureFrameContext;
+accessible	field	net/minecraft/client/gui/render/GuiRenderer	draws	Ljava/util/List;
+accessible	field	net/minecraft/client/gui/render/GuiRenderer	renderState	Lnet/minecraft/client/renderer/state/gui/GuiRenderState;
+accessible	field	net/minecraft/client/gui/render/GuiRenderer	vertexBuffer	Lnet/minecraft/client/renderer/StagedVertexBuffer;
+accessible	field	net/minecraft/client/gui/render/GuiRenderer	firstDrawIndexAfterBlur	I
+accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	stagingBuffer	Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;
+accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	draws	Ljava/util/List;
+accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	lastBuildingDraw	Lnet/minecraft/client/renderer/StagedVertexBuffer$Draw;
+accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	lastVertexBuilder	Lcom/mojang/blaze3d/vertex/BufferBuilder;
+accessible	method	net/minecraft/client/renderer/StagedVertexBuffer$Draw	freeVertexData	()V
+accessible	field	com/mojang/renderpearl/frontend/FrontendRenderPass	onFinish	Ljava/lang/Runnable;
+accessible	field	net/minecraft/client/Camera	eyeHeight	F
+accessible	field	net/minecraft/client/Camera	eyeHeightOld	F

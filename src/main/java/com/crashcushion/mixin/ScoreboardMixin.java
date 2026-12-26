@@ -1,0 +1,26 @@
+package com.crashcushion.mixin;
+
+import com.crashcushion.CrashCushion;
+import com.crashcushion.guard.ScoreboardGuard;
+import net.minecraft.world.scores.ScoreAccess;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import net.minecraft.world.scores.Scoreboard;
+
+// Mark the sidebar cache (ScoreboardGuard) stale whenever a client-side score changes. The same
+// class runs on the integrated server, so only count changes made on the client thread.
+@Mixin(Scoreboard.class)
+public abstract class ScoreboardMixin {
+	@Inject(method = "getOrCreatePlayerScore", at = @At("HEAD"))
+	private void crashcushion$scoreSet(CallbackInfoReturnable<ScoreAccess> cir) {
+		if (CrashCushion.onClientThread()) ScoreboardGuard.changed();
+	}
+
+	@Inject(method = {"resetSinglePlayerScore", "resetAllPlayerScores"}, at = @At("HEAD"))
+	private void crashcushion$scoreReset(CallbackInfo ci) {
+		if (CrashCushion.onClientThread()) ScoreboardGuard.changed();
+	}
+}
