@@ -38,15 +38,14 @@ It even patches niche crashes that commands on a vanilla server can't cause, bec
 - Notifications in the HUD when something is blocked.
 - Configurable settings via `/crashcushion`.
 - Optimises rendering text displays on 26.3+.
-- Disconnects you if the game freezes for 4 seconds, or your FPS is consistently low. You can turn this off. The disconnect screen says why.
-- Adds a disconnect button while joining a server.
-- Tries to recover from freezes and crashes by dropping whatever caused them, like a packet, an entity or a single frame, and keeps you in the world. If it still keeps crashing, it takes you back to the menu instead of closing the game. This is experimental and needs 26.3+.
+- Disconnects you if the game freezes for 4 seconds, or your FPS is consistently low (toggleable).
+- Tries to recover from freezes and crashes by dropping whatever caused them, like a packet, an entity or a single frame, and keeps you in the world. Experimental and 26.3+ only.
 - Lets you join servers again after the game runs out of memory. In vanilla you get stuck on "Joining world..." until you restart.
 - Lets you toggle dialogs from the server via `/toggledialogs` or via a button in a dialog screen.
 
 ## Commands
 
-- `/crashcushion` opens the settings, which are also in Mod Menu. The Less strict, Normal and Stricter limits presets are a quick way to change the main limits. The button at the top right shows the advanced settings.
+- `/crashcushion` opens the settings.
 - `/toggledialogs` turns server dialogs on or off.
 
 ## Versions
@@ -60,10 +59,6 @@ Compatible with other anticrash mods. If one of them has the same protections, t
 Also works with popular rendering and performance mods like Sodium, Iris, ImmediatelyFast, Entity Culling and Lithium.
 
 We recommend using this mod alongside [Packet Fixer](https://modrinth.com/mod/packet-fixer) to reduce kicks, and [ScalableLux](https://modrinth.com/mod/scalablelux) for less lag from big light changes.
-
-## Something is missing?
-
-If mobs, signs, text or particles don't show up, a limit may be too low for that place. Open `/crashcushion`, press Presets and choose Less strict limits. For players, raise "Max players shown" instead. You can also search the settings for what is missing.
 
 ## Reporting bugs
 
