@@ -13,6 +13,7 @@ import com.crashcushion.displaytext.DisplayText;
 public abstract class TextFeatureRendererMixin extends RenderTypeFeatureRenderer<TextFeatureRenderer.Submit> {
 	@WrapOperation(method = "buildGroup", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/TextFeatureRenderer;renderText(Lnet/minecraft/client/gui/Font;Lnet/minecraft/client/renderer/feature/TextFeatureRenderer$GlyphRenderer;Lnet/minecraft/client/renderer/feature/TextFeatureRenderer$Content$Text;)V"))
 	private void displaytext$drawPrepared(Font font, TextFeatureRenderer.GlyphRenderer target, TextFeatureRenderer.Content.Text content, Operation<Void> original) {
+		DisplayText.drawsPrepared = true;
 		if (content.string() instanceof DisplayText text) {
 			text.draw(font, target, content.color());
 		} else {

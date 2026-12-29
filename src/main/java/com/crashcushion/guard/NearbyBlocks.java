@@ -1,6 +1,7 @@
 package com.crashcushion.guard;
 
 import com.crashcushion.Config;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
@@ -13,12 +14,16 @@ import net.minecraft.world.phys.Vec3;
 // Client thread only. Keep a bounded set of inactive candidates with their
 // original data. They have no active ticker or renderer while parked.
 final class NearbyBlocks {
-	private static final int MAX_WAITING = 4096;
+	private static final int MAX_WAITING = 32768; // sorting all of them takes about 9 ms
 	private static final int MAX_SWAPS = 64;
 	private static final int CLICK_PRIORITY_TICKS = 20;
-	private static final double REINDEX_DISTANCE_SQUARED = 0.5 * 0.5;
+	private static final double REINDEX_DISTANCE_SQUARED = 4 * 4;
 	private final Map<BlockPos, BlockEntity> active = new HashMap<>();
 	private final Map<BlockPos, BlockEntity> waiting = new HashMap<>();
+	// Keep just one bit per refused block. Looking it up again shouldn't count it twice.
+	private final Map<Long, BitSet> refused = new HashMap<>();
+	private int refusedCount;
+	private int bottom;
 	private Vec3 origin = Vec3.ZERO;
 	private final TreeSet<BlockPos> nearest = new TreeSet<>(Comparator
 		.comparingDouble((BlockPos p) -> p.distToCenterSqr(origin)).thenComparingLong(BlockPos::asLong));
@@ -39,10 +44,44 @@ final class NearbyBlocks {
 		return active.size();
 	}
 
+	int hidden() {
+		return waiting.size() + refusedCount;
+	}
+
+	private static long chunk(int x, int z) {
+		return (long) x << 32 | (z & 0xffffffffL);
+	}
+
+	private int index(BlockPos pos) {
+		return ((pos.getY() - bottom) & 4095) << 8 | (pos.getZ() & 15) << 4 | (pos.getX() & 15);
+	}
+
+	void refuse(BlockPos pos, int minY) {
+		if (waiting.remove(pos) != null) nearest.remove(pos);
+		bottom = minY;
+		var bits = refused.computeIfAbsent(chunk(pos.getX() >> 4, pos.getZ() >> 4), key -> new BitSet());
+		int at = index(pos);
+		if (!bits.get(at)) {
+			bits.set(at);
+			refusedCount++;
+		}
+	}
+
+	boolean hasWaiting() {
+		return !waiting.isEmpty();
+	}
+
+	// forgets the ones that are gone without us noticing
+	void recount(ClientLevel level) {
+		if (active.values().removeIf(entity -> !BlockEntityGuard.isLoaded(level, entity))) dirty = true;
+	}
+
 	void clear() {
 		victims.clear();
 		active.clear();
 		waiting.clear();
+		refused.clear();
+		refusedCount = 0;
 		nearest.clear();
 		origin = Vec3.ZERO;
 		clicked = null;
@@ -61,9 +100,25 @@ final class NearbyBlocks {
 
 	void forget(BlockPos pos) {
 		if (waiting.remove(pos) != null) nearest.remove(pos);
+		forgetRefused(pos);
+	}
+
+	private void forgetRefused(BlockPos pos) {
+		if (refusedCount == 0) return;
+		long key = chunk(pos.getX() >> 4, pos.getZ() >> 4);
+		var bits = refused.get(key);
+		if (bits != null && bits.get(index(pos))) {
+			bits.clear(index(pos));
+			refusedCount--;
+			if (bits.isEmpty()) refused.remove(key);
+		}
 	}
 
 	void unload(int x, int z) {
+		if (refusedCount > 0) {
+			var bits = refused.remove(chunk(x, z));
+			if (bits != null) refusedCount -= bits.cardinality();
+		}
 		if (waiting.isEmpty()) return;
 		waiting.keySet().removeIf(pos -> {
 			if (pos.getX() >> 4 != x || pos.getZ() >> 4 != z) return false;
@@ -72,12 +127,16 @@ final class NearbyBlocks {
 		});
 	}
 
-	void park(BlockEntity entity) {
+	void park(BlockEntity entity, int minY) {
 		BlockPos pos = entity.getBlockPos();
-		if (nearest.size() >= MAX_WAITING && nearest.comparator().compare(pos, nearest.last()) > 0) return;
+		if (nearest.size() >= MAX_WAITING && nearest.comparator().compare(pos, nearest.last()) > 0) {
+			refuse(pos, minY);
+			return;
+		}
+		forgetRefused(pos);
 		waiting.put(pos, entity);
 		nearest.add(pos);
-		if (nearest.size() > MAX_WAITING) waiting.remove(nearest.pollLast());
+		if (nearest.size() > MAX_WAITING) refuse(nearest.last(), minY);
 		dirty = true;
 	}
 
@@ -164,9 +223,11 @@ final class NearbyBlocks {
 			BlockPos victim = victims.pollLast();
 			if (victim == null || (!interaction && nearest.comparator().compare(pos, victim) >= 0)) return false;
 			BlockEntity old = active.get(victim);
-			if (old == null || !level.hasChunkAt(victim) || level.getChunkAt(victim).getBlockEntities().get(victim) != old) return true;
+			if (old == null || !old.isRemoved() && !level.hasChunkAt(victim)) return true;
 			forget(pos);
-			parkActive(level, old);
+			// already gone without us noticing, so its slot is free
+			if (BlockEntityGuard.isLoaded(level, old)) parkActive(level, old);
+			else active.remove(victim);
 		} else {
 			forget(pos);
 		}
@@ -184,7 +245,8 @@ final class NearbyBlocks {
 		} finally {
 			swapping = false;
 		}
-		park(entity);
+		active.remove(pos, entity);
+		park(entity, level.getMinY());
 		refresh(level, pos);
 	}
 

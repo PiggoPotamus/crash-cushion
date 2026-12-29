@@ -61,7 +61,10 @@ public final class RecipeSize {
 				default -> {
 					if (next instanceof SlotDisplay && !next.getClass().isRecord()) items += next == SlotDisplay.Empty.INSTANCE ? 0 : SOME;
 					try {
-						for (Method part : PARTS.get(next.getClass())) left.add(part.invoke(next));
+						for (Method part : PARTS.get(next.getClass())) {
+							Object value = part.invoke(next);
+							if (value != null) left.add(value); // from other mods
+						}
 					} catch (ReflectiveOperationException e) {
 						return 1; // not one of the game's
 					}

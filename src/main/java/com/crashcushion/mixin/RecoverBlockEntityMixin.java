@@ -19,8 +19,10 @@ public abstract class RecoverBlockEntityMixin {
 	@WrapMethod(method = "tryExtractRenderState")
 	private BlockEntityRenderState crashcushion$extract(BlockEntity block, float partialTick, ModelFeatureRenderer.CrumblingOverlay breaking, boolean global, Operation<BlockEntityRenderState> original) {
 		FreezeGuard.check();
+		if (Broken.isHidden(block)) return null;
 		BlockEntityRenderState[] state = {null};
-		FreezeGuard.visual(() -> Broken.drawnBlockEntity(block.getBlockPos()), () -> state[0] = original.call(block, partialTick, breaking, global));
+		FreezeGuard.visual(() -> Broken.drawnBlockEntity(block), () -> state[0] = original.call(block, partialTick, breaking, global));
+		if (state[0] instanceof Broken.DrawnBlock drawn) drawn.crashcushion$setBlock(block);
 		return state[0];
 	}
 
@@ -31,7 +33,7 @@ public abstract class RecoverBlockEntityMixin {
 		try {
 			original.call(state, pose, nodes, camera);
 		} catch (Throwable e) {
-			FreezeGuard.blame(() -> Broken.drawnBlockEntity(state.blockPos));
+			if (state instanceof Broken.DrawnBlock drawn) FreezeGuard.blame(() -> Broken.drawnBlockEntity(drawn.crashcushion$block()));
 			throw e;
 		}
 	}

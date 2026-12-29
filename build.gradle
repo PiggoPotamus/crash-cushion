@@ -54,7 +54,7 @@ jar {
 	// -Pstrict keeps the jar as strict as the tests, to check that every patch fits.
 	def strict = project.hasProperty('strict')
 	inputs.property 'strict', strict
-	if (!strict) filesMatching('crashcushion.mixins.json') {
+	if (!strict) filesMatching('crashcushion*.mixins.json') {
 		filter { it.replace('"required": true', '"required": false').replace('"defaultRequire": 1', '"defaultRequire": 0') }
 	}
 }

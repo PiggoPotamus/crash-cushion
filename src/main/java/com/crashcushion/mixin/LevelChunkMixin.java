@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -16,6 +17,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 // came from a chunk packet or from blocks placed later (a /fill of bells), so the count is kept here.
 @Mixin(LevelChunk.class)
 public abstract class LevelChunkMixin {
+	@Shadow
+	private void removeBlockEntityTicker(BlockPos pos) {}
+
+	// One that has to wait gets no ticker. An old one left in the chunk would never tick again once the block is shown.
+	@Inject(method = "addAndRegisterBlockEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunk;setBlockEntity(Lnet/minecraft/world/level/block/entity/BlockEntity;)V", shift = At.Shift.AFTER), cancellable = true)
+	private void crashcushion$noTicker(BlockEntity blockEntity, CallbackInfo ci) {
+		if (!((LevelChunk) (Object) this).getLevel().isClientSide() || !blockEntity.isRemoved()) return;
+		removeBlockEntityTicker(blockEntity.getBlockPos());
+		ci.cancel();
+	}
+
 	// An update of a parked block must update the same instance. A new
 	// empty entity here would silently lose the sign text or other data.
 	@WrapOperation(method = "getBlockEntity(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/LevelChunk$EntityCreationType;)Lnet/minecraft/world/level/block/entity/BlockEntity;",
@@ -54,9 +66,6 @@ public abstract class LevelChunkMixin {
 	@Inject(method = "clearAllBlockEntities", at = @At("HEAD"))
 	private void crashcushion$countClear(CallbackInfo ci) {
 		LevelChunk self = (LevelChunk) (Object) this;
-		if (self.getLevel().isClientSide()) {
-			BlockEntityGuard.unload(self.getLevel(), self.getPos().x(), self.getPos().z());
-			for (BlockEntity entity : self.getBlockEntities().values()) BlockEntityGuard.removed(self.getLevel(), entity);
-		}
+		if (self.getLevel().isClientSide()) BlockEntityGuard.unload(self);
 	}
 }

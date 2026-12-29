@@ -1,6 +1,8 @@
 package com.crashcushion.mixin;
 
 import com.crashcushion.CrashCushion;
+import com.crashcushion.guard.NestingGuard;
+import com.google.common.util.concurrent.ExecutionError;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.crashcushion.Config;
@@ -18,6 +20,9 @@ public abstract class HashedPatchMapMixin {
 		try {
 			return original.call(hasher, component);
 		} catch (RuntimeException e) {
+			return 0;
+		} catch (StackOverflowError | ExecutionError e) {
+			if (!NestingGuard.outOfStack(e)) throw e;
 			return 0;
 		}
 	}

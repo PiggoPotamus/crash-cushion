@@ -18,6 +18,9 @@ public final class ParticleGuard {
 	private static final int GEYSER_CAP = 64;
 	private static final int BEAM_RANGE = 256;
 	private static final int CUBE_FACES = 6;
+	private static final int SMALL_MOVE = 125; // blocks looked at when going 2 blocks a tick in every direction
+	private static final int MAX_MOVE = 4096;
+	private static final int MOVE_BUDGET_PER_TICK = 262144;
 
 	private static final TokenBucket incomingPackets = new TokenBucket();
 	private static final TokenBucket packetCounts = new TokenBucket();
@@ -28,14 +31,15 @@ public final class ParticleGuard {
 	private static int levelEventsThisTick;
 
 	private static final EmitterSlots elderGuardians = new EmitterSlots(1, 31);
-	private static final EmitterSlots explosions = new EmitterSlots(64, 9);
+	private static final EmitterSlots explosions = new EmitterSlots(256, 9); // about 12000 particles, 3 ms a frame up close
 	private static final EmitterSlots gusts = new EmitterSlots(16, 9);
 	private static long engineTicks;
+	private static double movesLeft = MOVE_BUDGET_PER_TICK;
 
 	// Set while a particle packet is applied. Its particles are paid for by beginPacket, so the
 	// allowance for local particles must not charge them again.
 	private static boolean inPacket;
-	private static int packetCount;
+	private static int packetCount = Integer.MAX_VALUE;
 
 	private ParticleGuard() {}
 
@@ -46,6 +50,7 @@ public final class ParticleGuard {
 		packetCounts.reset();
 		localParticles.reset();
 		fireworkSparks.reset();
+		movesLeft = MOVE_BUDGET_PER_TICK;
 		clearEmitters();
 		tick();
 	}
@@ -158,6 +163,19 @@ public final class ParticleGuard {
 		return Config.particles && !(distanceSqr <= (double) BEAM_RANGE * BEAM_RANGE);
 	}
 
+	// --- how far they fly
+
+	// Whether a particle may look for blocks in its way. Fast ones share a budget, the rest flies through
+	// blocks like vanilla's do from 100 blocks a tick.
+	public static boolean collides(double x, double y, double z) {
+		if (!Config.particles) return true;
+		double blocks = (Math.abs(x) + 3) * (Math.abs(y) + 3) * (Math.abs(z) + 3);
+		if (blocks <= SMALL_MOVE) return true;
+		if (!(blocks <= MAX_MOVE) || blocks > movesLeft) return false;
+		movesLeft -= blocks;
+		return true;
+	}
+
 	// --- particles that are expensive on their own: a full screen face, or one that keeps spawning more
 
 	public static boolean allowEmitter(ParticleType<?> type) {
@@ -173,6 +191,7 @@ public final class ParticleGuard {
 	// Stands still while the game is paused or frozen, just like the particles do.
 	public static void engineTick() {
 		engineTicks++;
+		movesLeft = MOVE_BUDGET_PER_TICK;
 	}
 
 	public static void clearEmitters() {

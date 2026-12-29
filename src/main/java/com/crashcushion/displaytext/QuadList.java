@@ -35,8 +35,7 @@ final class QuadList implements VertexConsumer {
 	}
 
 	void write(VertexConsumer target, Matrix4fc pose, int light, int opacity) {
-		if (target.getClass() == BufferBuilder.class) {
-			DirectBuffer buffer = (DirectBuffer) target;
+		if (target.getClass() == BufferBuilder.class && (Object) target instanceof DirectBuffer buffer) {
 			VertexLayout layout = buffer.displaytext$layout();
 			if (layout != null) {
 				writeDirect(buffer.displaytext$reserve(count), layout, pose, light, opacity);

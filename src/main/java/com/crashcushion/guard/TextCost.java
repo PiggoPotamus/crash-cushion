@@ -1,5 +1,6 @@
 package com.crashcushion.guard;
 
+import org.jspecify.annotations.Nullable;
 import com.crashcushion.Config;
 import com.crashcushion.mixin.TranslatableContentsAccessor;
 import java.util.IdentityHashMap;
@@ -30,6 +31,20 @@ final class TextCost {
 	private long characters;
 	private long weighted;
 
+	// The spot in the text that's being measured while something is asked to read itself out.
+	private record Spot(TextCost cost, long times, boolean obfuscated, int nesting, int translationDepth) {}
+
+	private static final ThreadLocal<@Nullable Spot> SPOT = new ThreadLocal<>(); // the search measures on other threads
+
+	// Some contents have more text inside, like what to show instead of a picture. That has to count
+	// for the whole text. Started from zero again, each layer looks fine and all of them together never end.
+	static boolean partOfMeasured(Component component) {
+		Spot at = SPOT.get();
+		if (at == null) return false;
+		at.cost.component(component, at.times, at.obfuscated, at.nesting + 1, at.translationDepth);
+		return true;
+	}
+
 	static Result of(Component component, boolean obfuscated) {
 		TextCost cost = new TextCost();
 		cost.component(component, 1, obfuscated, 0, 0);
@@ -54,10 +69,16 @@ final class TextCost {
 		} else if (contents instanceof TranslatableContents translation) {
 			translation(translation, times, obfuscated, nesting, translationDepth);
 		} else {
-			contents.visit(text -> {
-				characters(text.length(), times, obfuscated);
-				return Optional.empty();
-			});
+			Spot before = SPOT.get();
+			SPOT.set(new Spot(this, times, obfuscated, nesting, translationDepth));
+			try {
+				contents.visit(text -> {
+					characters(text.length(), times, obfuscated);
+					return Optional.empty();
+				});
+			} finally {
+				SPOT.set(before);
+			}
 		}
 		for (Component sibling : component.getSiblings()) {
 			if (result != Result.FINE) return;
@@ -69,7 +90,7 @@ final class TextCost {
 		translations += times;
 		if (translations > Config.textMaxTranslationVisits || depth >= Config.textMaxTranslationDepth) stop(Result.BAD_TRANSLATION);
 		if (result != Result.FINE) return;
-		var parsed = (TranslatableContentsAccessor) translation;
+		if (!((Object) translation instanceof TranslatableContentsAccessor parsed)) return;
 		parsed.crashcushion$decompose();
 		List<FormattedText> parts = parsed.crashcushion$parts();
 		if (parts.size() <= FEW_PARTS) {
@@ -107,6 +128,7 @@ final class TextCost {
 	}
 
 	private void pieces(long amount) {
+		FreezeGuard.check();
 		pieces += amount;
 		if (pieces > MAX_PIECES) stop(Result.TOO_LONG);
 	}

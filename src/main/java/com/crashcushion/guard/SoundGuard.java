@@ -68,7 +68,8 @@ public final class SoundGuard {
 	public static boolean blockStop(@Nullable Identifier name, @Nullable SoundSource source) {
 		if (!Config.stopSoundFix) return false;
 		Stop stop = new Stop(name, source);
-		if (DONE.contains(ALL) || DONE.contains(stop) || stopsThisTick >= Config.stopSoundMaxPerTick) {
+		if (DONE.contains(ALL) || DONE.contains(stop)) return true; // it wouldn't do anything
+		if (stopsThisTick >= Config.stopSoundMaxPerTick) {
 			Alert.STOP_SOUND.hit();
 			return true;
 		}

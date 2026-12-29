@@ -29,10 +29,23 @@ public final class StatusHud implements HudElement {
 
 		Font font = mc.font;
 		Config.HudPosition position = Config.hudPosition;
-		int y = top(position, graphics.guiHeight(), lines.size() * LINE_HEIGHT);
+		int screenWidth = graphics.guiWidth();
+		int screenHeight = graphics.guiHeight();
+		int textHeight = lines.size() * LINE_HEIGHT;
+		int freeHeight = screenHeight - MARGIN - (position == Config.HudPosition.BOTTOM ? HOTBAR_HEIGHT : MARGIN);
+		float size = Math.min(Config.hudSize / 100f, (float) freeHeight / textHeight);
+		for (String line : lines) size = Math.min(size, (screenWidth - 2f * MARGIN) / font.width(line));
+		if (size <= 0) return;
+
+		float y = top(position, screenHeight, Math.round(textHeight * size));
+		var pose = graphics.pose();
 		for (String line : lines) {
-			graphics.text(font, line, left(position, graphics.guiWidth(), font.width(line)), y, COLOR, true);
-			y += LINE_HEIGHT;
+			pose.pushMatrix();
+			pose.translate(left(position, screenWidth, Math.round(font.width(line) * size)), y);
+			pose.scale(size, size);
+			graphics.text(font, line, 0, 0, COLOR, true);
+			pose.popMatrix();
+			y += LINE_HEIGHT * size;
 		}
 	}
 

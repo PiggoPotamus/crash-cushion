@@ -12,6 +12,6 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public abstract class MenuScreensMixin {
 	@ModifyVariable(method = "create", at = @At("HEAD"), argsOnly = true)
 	private static Component crashcushion$clipTitle(Component title) {
-		return TextGuard.clipHud(title);
+		return TextGuard.clipTitle(title);
 	}
 }

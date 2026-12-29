@@ -1,5 +1,7 @@
 package com.crashcushion.mixin;
 
+import net.minecraft.client.multiplayer.ClientLevel;
+import com.crashcushion.guard.Broken;
 import com.crashcushion.guard.FreezeGuard;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -31,6 +33,7 @@ public abstract class RecoverLevelMixin {
 			return;
 		}
 		FreezeGuard.game(() -> {
+			if ((Object) this instanceof ClientLevel level) Broken.nameBlockEntity(level, ticker.getPos());
 			removeBlockEntity(ticker.getPos());
 			return ticker.isRemoved();
 		}, () -> original.call(ticker));

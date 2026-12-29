@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.Mixin;
 public interface ComponentMixin {
 	@WrapMethod(method = "visit(Lnet/minecraft/network/chat/FormattedText$ContentConsumer;)Ljava/util/Optional;")
 	private <T> Optional<T> crashcushion$readPlain(FormattedText.ContentConsumer<T> reader, Operation<Optional<T>> read) {
+		if (TextGuard.onlyMeasured((Component) this)) return Optional.empty();
 		if (!TextGuard.checksComponent(reader)) return read.call(reader);
 		String warning = TextGuard.problem((Component) this, false);
 		if (warning != null) return reader.accept(warning);
@@ -28,6 +29,7 @@ public interface ComponentMixin {
 
 	@WrapMethod(method = "visit(Lnet/minecraft/network/chat/FormattedText$StyledContentConsumer;Lnet/minecraft/network/chat/Style;)Ljava/util/Optional;")
 	private <T> Optional<T> crashcushion$readStyled(FormattedText.StyledContentConsumer<T> reader, Style style, Operation<Optional<T>> read) {
+		if (TextGuard.onlyMeasured((Component) this)) return Optional.empty();
 		if (!TextGuard.checksComponent(reader)) return read.call(reader, style);
 		String warning = TextGuard.problem((Component) this, style.isObfuscated());
 		if (warning != null) return reader.accept(Style.EMPTY.withColor(ChatFormatting.RED), warning);

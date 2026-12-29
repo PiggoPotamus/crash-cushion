@@ -10,9 +10,12 @@ final class NearestBudget {
 	private long total;
 	private long budget;
 	private long spent;
+	private long spentOnShadows;
+	private boolean started;
 
 	// once a frame
 	void newFrame(long newBudget) {
+		started = true;
 		budget = newBudget;
 		cutoff = Integer.MAX_VALUE;
 		if (total <= budget) return;
@@ -27,11 +30,12 @@ final class NearestBudget {
 		}
 	}
 
-	// every level pass (shaders can add a shadow pass): start counting again
+	// every time the main view is drawn: start counting again
 	void newPass() {
 		seenCount = 0;
 		total = 0;
 		spent = 0;
+		spentOnShadows = 0;
 	}
 
 	// a quarter over at most, for when everything is equally far away or appears at once
@@ -44,10 +48,16 @@ final class NearestBudget {
 	}
 
 	private boolean spend(double distanceSq, int cost, long limit) {
+		if (!started) return true; // nothing resets it, so it would hide everything forever
 		if (cost > budget || budget <= 0) return false;
-		if (seenCount == seen.length) seen = Arrays.copyOf(seen, seenCount * 2);
 		// Nonnegative floats sort in the same order as their bit patterns.
 		int distance = Float.floatToIntBits((float) Math.max(0, distanceSq));
+		if (!DrawPass.main()) {
+			if (distance > cutoff || spentOnShadows + cost > limit) return false;
+			spentOnShadows += cost;
+			return true;
+		}
+		if (seenCount == seen.length) seen = Arrays.copyOf(seen, seenCount * 2);
 		seen[seenCount++] = ((long) distance << 32) | cost;
 		total += cost;
 		if (distance > cutoff || spent + cost > limit) return false;

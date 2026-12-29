@@ -11,15 +11,22 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import net.fabricmc.loader.api.FabricLoader;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 // @Entry fields are shared by the settings screen and the properties file.
 public class Config {
+	// not the one from CrashCushion, that would load game classes
+	private static final Logger LOGGER = LoggerFactory.getLogger("crashcushion");
+
 	private static Path configFile() {
 		return FabricLoader.getInstance().getConfigDir().resolve("crashcushion.properties");
 	}
@@ -32,17 +39,14 @@ public class Config {
 		String help() default "";
 		double min() default 0;
 		double max() default Integer.MAX_VALUE;
+		boolean advanced() default false; // hidden until the screen's Advanced button is on
+		String needs() default ""; // the switch that has to be on, or this does nothing
+		String[] words() default {}; // more words to find it with, crashcushion.words.* in the language files
 	}
 
 	public enum HudPosition {
-		TOP_LEFT("Top left"), TOP("Top middle"), TOP_RIGHT("Top right"), RIGHT("Right middle"),
-		BOTTOM_RIGHT("Bottom right"), BOTTOM("Bottom middle"), BOTTOM_LEFT("Bottom left"), LEFT("Left middle");
-
-		public final String label;
-
-		HudPosition(String label) {
-			this.label = label;
-		}
+		TOP_LEFT, TOP, TOP_RIGHT, RIGHT,
+		BOTTOM_RIGHT, BOTTOM, BOTTOM_LEFT, LEFT;
 
 		public HudPosition next() {
 			return values()[(ordinal() + 1) % values().length];
@@ -50,236 +54,231 @@ public class Config {
 	}
 
 	// General
-	@Entry(category = "General", label = "Show protection alerts", help = "Show a short message when a limit is reached. Turning this off hides messages but keeps protections active.")
+	@Entry(category = "General", label = "Show alerts when something is limited", help = "Shows a short message when a limit is reached. The limits still work when this is off.")
 	public static boolean hudStatus = true;
-	@Entry(category = "General", label = "Alert position", help = "Choose where alerts appear.")
+	@Entry(category = "General", label = "Alert position", help = "Choose where alerts appear.", needs = "hudStatus")
 	public static HudPosition hudPosition = HudPosition.TOP_LEFT;
-	@Entry(category = "General", label = "Vanilla crash fixes", help = "Checks invalid audio and clock values, item hashing, health display and other version-specific game issues.")
-	public static boolean vanillaCrashFixes = true;
-	@Entry(category = "General", label = "Edit other mods' settings", help = "On launch, disable overlapping checks in Lumen Tooltips, CrashFixer and NoClientExploits. A backup is saved once. Switching this off leaves previous edits in place.")
-	public static boolean editOtherModConfigs = false;
+	@Entry(category = "General", label = "Alert size in percent", help = "Alerts that don't fit on the screen are drawn smaller.", min = 50, max = 300, needs = "hudStatus")
+	public static int hudSize = 100;
 
 	// Chat
-	@Entry(category = "Chat", label = "Allow server dialogs", help = "Turn off to block all server dialogs, including menus you open yourself. You can also use /toggledialogs.")
+	@Entry(category = "Chat", label = "Allow server dialogs", help = "Dialogs are menus a server can open on your screen. Same as /toggledialogs.", words = {"MENU"})
 	public static boolean allowDialogs = true;
-	@Entry(category = "Chat", label = "Reject malicious dialogs", help = "Reject unsafe layouts, oversized content and rapid reopen requests. This only applies when server dialogs are allowed.")
+	@Entry(category = "Chat", label = "Block dangerous dialogs", help = "Blocks dialogs that are too big or open too often. Those can freeze the game.", needs = "allowDialogs", words = {"MENU", "CRASH"})
 	public static boolean dialogGuard = true;
-	@Entry(category = "Chat", label = "Max dialog text characters", help = "Counts text across the entire dialog, including buttons and inputs. Formatting and obfuscated text can use extra allowance.", min = 256)
-	public static int dialogMaxCharacters = 32768;
-	@Entry(category = "Chat", label = "Max dialog opens per second", help = "Allows a short burst of this many opens, then refills continuously. Lower values may interrupt fast menu navigation.", min = 1)
+	@Entry(category = "Chat", label = "Max dialog text characters", help = "For the text and layout of one dialog. A longer dialog doesn't open.", min = 256, needs = "dialogGuard", words = {"MENU"})
+	public static int dialogMaxCharacters = 30000;
+	@Entry(category = "Chat", label = "Max dialog opens per second", help = "How many dialogs the server can open each second. More open a moment later.", min = 1, advanced = true, needs = "dialogGuard", words = {"MENU"})
 	public static int dialogMaxPerSecond = 4;
-	@Entry(category = "Chat", label = "Limit server messages", help = "Limits system and disguised chat messages. Signed player chat still goes through.")
+	@Entry(category = "Chat", label = "Limit server messages", help = "Limits floods of messages from the server. Normal player chat isn't limited, but some servers send chat as server messages.", words = {"LAG"})
 	public static volatile boolean chatGuard = true;
-	@Entry(category = "Chat", label = "Max message burst", help = "How many server messages can arrive together after a quiet period. The per-second setting controls how quickly this allowance refills.", min = 1)
+	@Entry(category = "Chat", label = "Max messages at once", help = "How many server messages can arrive together after a quiet moment.", min = 1, advanced = true, needs = "chatGuard")
 	public static volatile int chatBurst = 300;
-	@Entry(category = "Chat", label = "Max messages per second", help = "How many message slots refill each second. Messages that arrive with no slots left are discarded.", min = 1)
+	@Entry(category = "Chat", label = "Max messages per second", help = "For a longer flood of server messages. The ones over this aren't shown.", min = 1, advanced = true, needs = "chatGuard")
 	public static volatile int chatMaxPerSecond = 200;
-	@Entry(category = "Chat", label = "Limit advancement and recipe popups", help = "Combines repeated progress updates during bursts and delays recipe search refreshes. Rapid unlocks may share a notification or show none.")
+	@Entry(category = "Chat", label = "Limit advancement and recipe popups", help = "Keeps a flood of popups from freezing the game.", words = {"LAG"})
 	public static boolean toastGuard = true;
-	@Entry(category = "Chat", label = "Max queued advancement/recipe popups", help = "Limits queued advancement and recipe popups. Zero skips new popups of these types. Unlocks still count.", min = 0)
-	public static int maxQueuedToasts = 256;
+	@Entry(category = "Chat", label = "Max waiting popups", help = "How many advancement and recipe popups can wait. Zero hides all of them. You still get the advancement or recipe.", min = 0, advanced = true, needs = "toastGuard")
+	public static int maxQueuedToasts = 250;
 
 	// HUD
-	@Entry(category = "HUD", label = "Limit scoreboard and tab text", help = "Shortens names and scores only on your screen. Raise the limits below if ranks or team prefixes are cut off.")
+	@Entry(category = "HUD", label = "Limit scoreboard and tab text", help = "Cuts off very long names and scores. Raise the advanced limits if ranks or team prefixes are cut off.")
 	public static boolean nameLimits = true;
-	@Entry(category = "HUD", label = "Max characters per scoreboard entry", help = "Limits each objective title, entry and formatted score. Longer text ends in an ellipsis.", min = 8, max = 100000)
-	public static int scoreboardMaxLength = 256;
-	@Entry(category = "HUD", label = "Max characters per tab name", help = "Counts the whole displayed name, including ranks and prefixes. The player's actual name stays unchanged.", min = 8, max = 100000)
-	public static int tabNameMaxLength = 256;
-	@Entry(category = "HUD", label = "Max tab header/footer characters", help = "Character limit for each section separately. The general HUD text limit also applies.", min = 64, max = 16384)
-	public static int tabHeaderMaxLength = 1024;
-	@Entry(category = "HUD", label = "Max HUD text characters", help = "Limits titles, subtitles, action bars, boss names and other on-screen messages. Raise this for custom text-based interfaces.", min = 64)
-	public static int hudTextMaxLength = 4096;
-	@Entry(category = "HUD", label = "Max name tag characters", help = "Limits text above entities, including the line below a player's name. It does not change the entity.", min = 64)
-	public static int nameTagMaxLength = 1024;
-	@Entry(category = "HUD", label = "Max characters per F3 line", help = "Shortens each debug line before measuring it. Each column also has a separate total limit.", min = 64, max = 4096)
-	public static int debugLineMaxLength = 512;
-	@Entry(category = "HUD", label = "Max locator bar waypoints", help = "Shows the nearest waypoints first when the locator bar is crowded. Distant markers return as you approach.", min = 1)
-	public static int maxWaypointsDrawn = 256;
-	@Entry(category = "HUD", label = "Max health shown on HUD", help = "Limits the number of health points drawn with vanilla crash fixes enabled. Two points make one heart. Your actual health is unchanged.", min = 20, max = 100000)
-	public static int maxHealthDrawn = 2048;
+	@Entry(category = "HUD", label = "Max characters per scoreboard entry", help = "For the title, each name and each score. Longer text is cut off.", min = 8, max = 100000, advanced = true, needs = "nameLimits")
+	public static int scoreboardMaxLength = 250;
+	@Entry(category = "HUD", label = "Max characters per tab name", help = "Counts the whole name, including ranks and prefixes.", min = 8, max = 100000, advanced = true, needs = "nameLimits")
+	public static int tabNameMaxLength = 250;
+	@Entry(category = "HUD", label = "Max tab header/footer characters", help = "For the text above and below the player list.", min = 64, max = 16384, advanced = true, needs = "textGuard")
+	public static int tabHeaderMaxLength = 4000;
+	@Entry(category = "HUD", label = "Max HUD text characters", help = "For titles, action bars, boss names and similar text. Raise this if a server's custom HUD is cut off.", min = 64, needs = "textGuard")
+	public static int hudTextMaxLength = 4000;
+	@Entry(category = "HUD", label = "Max name tag characters", help = "Limits text above entities, including the line below a player's name.", min = 64, needs = "textGuard", words = {"NAMETAG"})
+	public static int nameTagMaxLength = 1000;
 
 	// Text
-	@Entry(category = "Text", label = "Protect text and translations", help = "Checks translated text as it expands. Unsafe text can be replaced by a warning. Also controls HUD and tooltip clipping.")
+	@Entry(category = "Text", label = "Block text that crashes the game", help = "Replaces dangerous text with a warning. The limits for HUD text, name tags and tooltips only work while this is on.", words = {"CRASH"})
 	public static boolean textGuard = true;
-	@Entry(category = "Text", label = "Check all client text", help = "Extends checks to ordinary components, including combined text. Turning this off keeps the translation checks.")
+	@Entry(category = "Text", label = "Also check normal text", help = "Checks all text. Off only checks translated text.", advanced = true, needs = "textGuard")
 	public static boolean textGuardEverywhere = true;
-	@Entry(category = "Text", label = "Limit text length", help = "Enforces character budgets for each text read. Translation depth and visit limits still apply when this is off.")
+	@Entry(category = "Text", label = "Limit text length", help = "Replaces text that is far too long with a warning.", needs = "textGuard")
 	public static boolean textLengthLimit = true;
-	@Entry(category = "Text", label = "Max total text characters", help = "Limits the total characters read from one component tree. Keep this high for detailed text display images.", min = 256)
+	@Entry(category = "Text", label = "Max characters in one text", help = "For each chat message, sign line or text display. Longer text is replaced with a warning.", min = 256, needs = "textLengthLimit", words = {"IMAGE"})
 	public static int textMaxLiteralCharacters = 50000;
-	@Entry(category = "Text", label = "Max weighted text characters", help = "Repeated translation arguments and obfuscated text share this budget. Lower it to stop expensive text earlier.", min = 256)
-	public static int textMaxCharacters = 94976;
-	@Entry(category = "Text", label = "Obfuscated character cost", help = "How many budget units an obfuscated character uses. Higher values allow fewer obfuscated letters in text and dialogs.", min = 1, max = 1000)
+	@Entry(category = "Text", label = "Max repeated and obfuscated characters", help = "For text repeated by translations and for obfuscated (flickering) letters. One of those counts as 50 by default.", min = 256, advanced = true, needs = "textLengthLimit", words = {"OBFUSCATED"})
+	public static int textMaxCharacters = 100000;
+	@Entry(category = "Text", label = "Obfuscated letter cost in one text", help = "How many normal letters one obfuscated (flickering) letter counts as.", min = 1, max = 1000, advanced = true, words = {"OBFUSCATED"})
 	public static int textObfuscatedWeight = 50;
-	@Entry(category = "Text", label = "Max obfuscated glyphs per width", help = "Reuses a set of random glyphs for each letter width, refreshed each second. Zero restores vanilla randomness.", min = 0, max = 256)
+	@Entry(category = "Text", label = "Variety of obfuscated letters", help = "How many different letters obfuscated text flickers through, for each letter width. Zero uses all of them like vanilla, which is slower.", min = 0, max = 256, advanced = true, needs = "textGuard", words = {"OBFUSCATED"})
 	public static int obfuscatedGlyphPool = 8;
-	@Entry(category = "Text", label = "Max translation nesting depth", help = "Limits translations inside translations. A flat list of many translated labels can still fit.", min = 1, max = 512)
+	@Entry(category = "Text", label = "Max translations inside each other", help = "How many layers deep one translation can contain another.", min = 1, max = 512, advanced = true, needs = "textGuard")
 	public static int textMaxTranslationDepth = 24;
-	@Entry(category = "Text", label = "Max translations per text", help = "Counts every translation visited during one text read, including repeated arguments. Raise it for complex translated interfaces.", min = 1)
-	public static int textMaxTranslationVisits = 3008;
+	@Entry(category = "Text", label = "Max translations per text", help = "How many translations one text can have. Raise this if a server's menu shows a warning.", min = 1, advanced = true, needs = "textGuard")
+	public static int textMaxTranslationVisits = 3000;
+	@Entry(category = "Text", label = "Limit text displays", help = "Text displays are floating text in the world. When there is too much of it on screen, only the nearest ones are drawn.", words = {"LAG", "HIDDEN"})
+	public static boolean textDisplayGuard = true;
+	@Entry(category = "Text", label = "Max characters in all text displays", help = "For all text displays on screen together. Far ones are hidden first. Pictures made of text need a lot, about 16,500 for a 128 by 128 one.", min = 1024, needs = "textDisplayGuard", words = {"HIDDEN", "IMAGE"})
+	public static int textDisplayLettersPerFrame = 250000;
+	@Entry(category = "Text", label = "Max new text display letters per frame", help = "New or changed text over this shows up a few frames later.", min = 1024, advanced = true, needs = "textDisplayGuard")
+	public static int textDisplayLayoutPerFrame = 250000;
+	@Entry(category = "Text", label = "Obfuscated letter cost in displays", help = "How many normal letters one obfuscated (flickering) letter counts as.", min = 1, max = 1000, advanced = true, needs = "textDisplayGuard", words = {"OBFUSCATED"})
+	public static int textDisplayObfuscatedCost = 6;
+	@Entry(category = "Text", label = "Optimise text displays", help = "Draws text displays faster and skips the ones you can't see. They should look the same.", words = {"LAG", "FAST", "IMAGE"})
+	public static boolean optimiseTextDisplays = true;
 
 	// Items
-	@Entry(category = "Items", label = "Prevent bundle crashes", help = "Prevents crashes when hovering over or editing bundles. Keeps invalid stacks from turning into empty slots and handles weight calculations that overflow.")
-	public static boolean bundleFix = true;
-	@Entry(category = "Items", label = "Bundle tooltip warning", help = "Adds a warning to items containing a bundle with invalid contents. Hiding it leaves the bundle fix enabled if selected.")
-	public static boolean bundleWarning = true;
-	@Entry(category = "Items", label = "Max characters per tooltip line", help = "Shortens long item names and individual lore lines. Raise this for detailed custom items.", min = 64)
-	public static int tooltipLineMaxLength = 4096;
-	@Entry(category = "Items", label = "Max total tooltip characters", help = "After the combined limit is reached, remaining lines are summarised. Item data stays intact.", min = 256)
-	public static int tooltipMaxLength = 131072;
-	@Entry(category = "Items", label = "Limit map data", help = "Limits new maps and visible icons. Already stored maps can still receive updates.")
+	@Entry(category = "Items", label = "Max characters per tooltip line", help = "Shortens long item names and lore lines.", min = 64, needs = "textGuard")
+	public static int tooltipLineMaxLength = 4000;
+	@Entry(category = "Items", label = "Max total tooltip characters", help = "For all lines of a tooltip together. Lines that no longer fit are left out.", min = 256, needs = "textGuard")
+	public static int tooltipMaxLength = 130000;
+	@Entry(category = "Items", label = "Limit maps", help = "Limits how many maps load and how many icons each one shows.", words = {"LAG"})
 	public static boolean mapGuard = true;
-	@Entry(category = "Items", label = "Max stored maps", help = "Stops accepting new map IDs once this many are stored. Raise this if parts of a large map wall stay blank.", min = 64)
-	public static int mapMaxStored = 8192;
-	@Entry(category = "Items", label = "Max new maps per second", help = "Limits how quickly new map IDs can load. Updates to familiar maps do not use this allowance.", min = 1)
-	public static int mapMaxNewPerSecond = 512;
-	@Entry(category = "Items", label = "Max icons per map", help = "Limits markers drawn on each map. Zero hides all icons while keeping the map image.", min = 0)
-	public static int mapMaxIcons = 256;
+	@Entry(category = "Items", label = "Max loaded maps", help = "No new maps load after this many. If parts of a big map wall stay blank, raise this and rejoin.", min = 64, advanced = true, needs = "mapGuard", words = {"HIDDEN"})
+	public static int mapMaxStored = 16384;
+	@Entry(category = "Items", label = "Max new maps per second", help = "Maps over this load a moment later.", min = 1, advanced = true, needs = "mapGuard")
+	public static int mapMaxNewPerSecond = 500;
+	@Entry(category = "Items", label = "Max icons per map", help = "How many icons each map can show. Zero hides all of them.", min = 0, advanced = true, needs = "mapGuard")
+	public static int mapMaxIcons = 300;
 
 	// Entities
-	@Entry(category = "Entities", label = "Limit entity loading", help = "Queues new entities when loading limits are reached. Players bypass the spawn queue. Also enables entity drawing limits.")
+	@Entry(category = "Entities", label = "Limit entities", help = "Entities are mobs, items, displays and other things that aren't blocks. With too many, new ones appear bit by bit and far ones are hidden.", words = {"LAG", "HIDDEN"})
 	public static boolean entityGuard = true;
-	@Entry(category = "Entities", label = "Highlight delayed entities", help = "Yellow boxes mark queued spawns. Red boxes mark spawns the client skipped.")
+	@Entry(category = "Entities", label = "Show boxes for missing entities", help = "Yellow: still waiting to appear. Red: left out because there were too many.", needs = "entityGuard", words = {"HIDDEN"})
 	public static boolean entityHighlight = true;
-	@Entry(category = "Entities", label = "Max spawn burst points", help = "Points available after a quiet period. With default costs a pig uses 2 points and a display uses 0.25.", min = 10)
-	public static double entityBurst = 4000;
-	@Entry(category = "Entities", label = "Max spawn points per second", help = "Controls how quickly the spawn allowance refills. Higher values clear queues faster but allow more work each second.", min = 1)
-	public static double entityRefillPerSecond = 2000;
-	@Entry(category = "Entities", label = "Max loaded entity points", help = "Caps the combined loading cost of entities in your world. New arrivals can wait until others unload.", min = 100)
-	public static double entityMaxLoaded = 20000;
-	@Entry(category = "Entities", label = "Max queued entities", help = "Maximum number of spawns held for later. Once full, extra spawns are skipped. Zero disables waiting.", min = 0)
-	public static int entityMaxQueued = 100000;
-	@Entry(category = "Entities", label = "Max queue time in seconds", help = "Spawns waiting longer than this are discarded. A short timeout may leave entities missing until the server sends them again.", min = 1, max = 3600)
-	public static int entityMaxWaitSeconds = 60;
-	@Entry(category = "Entities", label = "Pause spawns below FPS", help = "Pauses queued spawns when average FPS falls below this and the entity count is high. Zero disables the FPS check.", min = 0, max = 240)
-	public static int entityPauseBelowFps = 15;
-	@Entry(category = "Entities", label = "Entity count for FPS check", help = "The FPS pause applies only above this many loaded entities. This counts individual entities, regardless of point cost.", min = 0)
-	public static int entityPauseMinEntities = 2000;
-	@Entry(category = "Entities", label = "Display and marker cost", help = "Loading points for text, item and block displays, markers and interaction entities. Lower costs let more load at once.", min = 0, max = 1000)
-	public static double costDisplay = 0.25;
-	@Entry(category = "Entities", label = "Item and projectile cost", help = "Loading points for dropped items, projectiles and other miscellaneous entities. A cost of zero bypasses spawn queuing.", min = 0, max = 1000)
-	public static double costMisc = 1;
-	@Entry(category = "Entities", label = "Mob cost", help = "Loading points for ordinary mobs. Higher costs make large groups wait sooner.", min = 0, max = 1000)
-	public static double costMob = 2;
-	@Entry(category = "Entities", label = "Large entity cost", help = "Loading points for large mobs such as ghasts and wardens, plus end crystals and lightning.", min = 0, max = 1000)
-	public static double costLarge = 8;
-	@Entry(category = "Entities", label = "Boss cost", help = "Loading points for each dragon or wither. Keep this within the spawn burst allowance so a boss can load.", min = 0, max = 10000)
-	public static double costBoss = 100;
-	@Entry(category = "Entities", label = "Dragon death animation", help = "Limits broken death timers and removes finished dragons on your client. The usual death animation still plays.")
-	public static boolean dragonFix = true;
-	@Entry(category = "Entities", label = "Max lightning bolts per frame", help = "Limits visible bolts even if entity loading limits are off. Zero hides the bolts without changing server damage.", min = 0, max = 16000)
-	public static int lightningPerFrame = 2048;
-
-	// Rendering
-	@Entry(category = "Rendering", label = "Max entity draw points per frame", help = "Target per frame when entity limits are on. Nearby entities take priority. Equipment adds cost, so a crowd in armour uses more points.", min = 100)
+	@Entry(category = "Entities", label = "Max entity draw points per frame", help = "Far entities are hidden first. A dropped item is 1 point, a mob 3 or more, plus 3 for each item it wears or holds. Raise this if mobs or armour stands disappear.", min = 100, needs = "entityGuard", words = {"LAG", "HIDDEN", "ARMOR"})
 	public static int entityDrawPoints = 6144;
-	@Entry(category = "Rendering", label = "Limit text displays", help = "Favours nearby displays when several large images or text panels compete for space in a frame.")
-	public static boolean textDisplayGuard = true;
-	@Entry(category = "Rendering", label = "Max display characters per frame", help = "Drawing allowance shared by visible text displays. A 128 by 128 image uses roughly 16,500 characters. Raise this if images disappear.", min = 1024)
-	public static int textDisplayLettersPerFrame = 250000;
-	@Entry(category = "Rendering", label = "Max new display characters per frame", help = "Limits characters processed when splitting new display text into lines. Lower values can delay new images or animation frames.", min = 1024)
-	public static int textDisplayLayoutPerFrame = 250000;
-	@Entry(category = "Rendering", label = "Obfuscated display cost", help = "How many ordinary characters each obfuscated letter costs in the display budgets. Higher values limit obfuscated displays sooner.", min = 1, max = 1000)
-	public static int textDisplayObfuscatedCost = 4;
-	@Entry(category = "Rendering", label = "Optimise text displays", help = "Keeps prepared text between frames and draws images made of block characters as larger pieces. Skips displays outside your view. Displays should look the same.")
-	public static boolean optimiseTextDisplays = true;
-	@Entry(category = "Rendering", label = "Limit entity shadows", help = "Restricts expensive ground shadow calculations. Entities still appear if their shadows are skipped.")
+	@Entry(category = "Entities", label = "Max players shown", help = "The nearest players are shown first. Raise this if players disappear in crowds.", min = 0, max = 10000, words = {"LAG", "HIDDEN"})
+	public static int maxPlayersDrawn = 200;
+	@Entry(category = "Entities", label = "Limit entity shadows", help = "Leaves out the round shadows under some entities when there are too many or they are huge.", words = {"LAG"})
 	public static boolean shadowGuard = true;
-	@Entry(category = "Rendering", label = "Max shadow checks per frame", help = "Number of ground blocks checked for entity shadows. Zero skips budgeted shadows. Raise this if shadows vanish in crowds.", min = 0)
-	public static int shadowBlocksPerFrame = 65536;
-	@Entry(category = "Rendering", label = "Max arrows and bee stingers per player", help = "Limits models stuck in each player while entity protection is enabled. Zero hides them without affecting damage.", min = 0, max = 10000)
-	public static int maxStuckArrows = 256;
+	@Entry(category = "Entities", label = "Limit dragon death animation", help = "Keeps a broken dragon death animation from freezing the game. The normal one still plays.", words = {"CRASH"})
+	public static boolean dragonFix = true;
+	@Entry(category = "Entities", label = "Max entity points at once", help = "How many points can load together. A pig is 2 points and a display 0.25.", min = 10, advanced = true, needs = "entityGuard")
+	public static double entityBurst = 4000;
+	@Entry(category = "Entities", label = "Max entity points per second", help = "For a longer flood of entities. Higher loads waiting ones faster but can lag.", min = 1, advanced = true, needs = "entityGuard", words = {"LAG"})
+	public static double entityRefillPerSecond = 2000;
+	@Entry(category = "Entities", label = "Max loaded entity points", help = "All loaded entities together. Over this, new ones wait until others are gone.", min = 100, advanced = true, needs = "entityGuard", words = {"HIDDEN"})
+	public static double entityMaxLoaded = 20000;
+	@Entry(category = "Entities", label = "Max players loaded", help = "Players over this wait until others leave. A server can add thousands of fake players to freeze your game.", min = 1, max = 10000, advanced = true, words = {"HIDDEN", "CRASH"})
+	public static int maxPlayersLoaded = 1000;
+	@Entry(category = "Entities", label = "Max waiting entities", help = "Entities over this are left out. Zero means none wait.", min = 0, advanced = true, needs = "entityGuard", words = {"HIDDEN"})
+	public static int entityMaxQueued = 100000;
+	@Entry(category = "Entities", label = "Max waiting time in seconds", help = "After this an entity is left out until the server sends it again.", min = 1, max = 3600, advanced = true, needs = "entityGuard", words = {"HIDDEN"})
+	public static int entityMaxWaitSeconds = 60;
+	@Entry(category = "Entities", label = "Pause new entities below FPS", help = "New entities wait while your FPS is below this and more than 2,000 are loaded. Zero turns this off.", min = 0, max = 240, advanced = true, needs = "entityGuard", words = {"LAG"})
+	public static int entityPauseBelowFps = 15;
+	@Entry(category = "Entities", label = "Points per display or marker", help = "For text, item and block displays, markers and interaction entities. Higher means fewer of them can load. Zero means they never wait.", min = 0, max = 1000, advanced = true, needs = "entityGuard")
+	public static double costDisplay = 0.25;
+	@Entry(category = "Entities", label = "Points per dropped item or projectile", help = "Also for other small entities. Higher means fewer of them can load. Zero means they never wait.", min = 0, max = 1000, advanced = true, needs = "entityGuard")
+	public static double costMisc = 1;
+	@Entry(category = "Entities", label = "Points per mob", help = "For ordinary mobs. Higher means fewer of them can load. Zero means they never wait.", min = 0, max = 1000, advanced = true, needs = "entityGuard")
+	public static double costMob = 2;
+	@Entry(category = "Entities", label = "Points per large mob", help = "For ghasts, wardens and similar, plus end crystals and lightning. Higher means fewer of them can load. Zero means they never wait.", min = 0, max = 1000, advanced = true, needs = "entityGuard")
+	public static double costLarge = 8;
+	@Entry(category = "Entities", label = "Points per boss", help = "For each dragon or wither. If this is higher than the max loaded entity points, bosses never load. Zero means they never wait.", min = 0, max = 10000, advanced = true, needs = "entityGuard")
+	public static double costBoss = 100;
+	@Entry(category = "Entities", label = "Max lightning bolts per frame", help = "Lightning over this isn't drawn. Zero hides all of it.", min = 0, max = 16000, advanced = true, words = {"HIDDEN"})
+	public static int lightningPerFrame = 2000;
+	@Entry(category = "Entities", label = "Max shadow checks per frame", help = "How many ground blocks are checked for shadows. Raise this if shadows vanish in crowds. Zero hides them all.", min = 0, advanced = true, needs = "shadowGuard", words = {"HIDDEN"})
+	public static int shadowBlocksPerFrame = 65000;
 
 	// Blocks
-	@Entry(category = "Blocks", label = "Limit block entities", help = "Controls loading, updates and drawing for blocks such as chests and signs. Nearby and clicked blocks get priority.")
+	@Entry(category = "Blocks", label = "Limit block entities", help = "Block entities are blocks with extra data, such as chests, signs and banners. With too many, the far ones are hidden.", words = {"LAG", "HIDDEN"})
 	public static boolean blockEntityGuard = true;
-	@Entry(category = "Blocks", label = "Max active block entities", help = "Limits regular blocks such as signs and chests. Up to 4,096 more wait inactive. Raise this if distant containers disappear.", min = 256)
-	public static int blockEntityMaxTotal = 8192;
-	@Entry(category = "Blocks", label = "Max lightweight block entities", help = "Separate allowance for command blocks, barrels, hoppers, dispensers and droppers. One extra command block can load for editing.", min = 1)
-	public static int blockEntityMaxLightweight = 65536;
-	@Entry(category = "Blocks", label = "Max block entity updates per tick", help = "Extra block entity updates wait for later ticks. Only the newest data per position is kept. Raise this if signs update slowly.", min = 1)
-	public static int blockEntityUpdatesPerTick = 512;
-	@Entry(category = "Blocks", label = "Max block draw points per frame", help = "Points per frame for visible block entities. Most cost 1, banners and portals cost 4, and spawners can cost more.", min = 64)
+	@Entry(category = "Blocks", label = "Max loaded block entities", help = "For blocks such as signs and chests. Raise this if distant ones disappear.", min = 256, needs = "blockEntityGuard", words = {"HIDDEN"})
+	public static int blockEntityMaxTotal = 8000;
+	@Entry(category = "Blocks", label = "Max block draw points per frame", help = "Far ones are hidden first. Most count as 1 point, banners and portals 4, campfires up to 9. Raise this if chests or signs disappear.", min = 64, needs = "blockEntityGuard", words = {"LAG", "HIDDEN"})
 	public static int blockEntityRenderBudget = 8192;
-	@Entry(category = "Blocks", label = "Max sign faces per frame", help = "Each non-empty side counts once, glowing text with an outline several times. Nearby signs take priority. Zero hides writing but leaves sign models visible.", min = 0)
-	public static int signTextsPerFrame = 1024;
-	@Entry(category = "Blocks", label = "Limit banner patterns", help = "Skips layers beyond the visible first 16 on banners and shields. Saved patterns are unchanged.")
+	@Entry(category = "Blocks", label = "Limit banner patterns", help = "Limits how many banner and shield patterns are drawn.", words = {"LAG"})
 	public static boolean bannerGuard = true;
-	@Entry(category = "Blocks", label = "Max pattern layers per frame", help = "Placed banners and world items have separate allowances. Excess patterns disappear until there is room to draw them.", min = 0)
+	@Entry(category = "Blocks", label = "Max simple block entities", help = "For blocks without anything extra to draw, such as command blocks, hoppers, barrels and furnaces. You can still open a command block over this limit.", min = 1, advanced = true, needs = "blockEntityGuard")
+	public static int blockEntityMaxLightweight = 65000;
+	@Entry(category = "Blocks", label = "Max block entity updates per tick", help = "Changes over this show up a moment later. There are 20 ticks in a second. Raise this if signs change slowly.", min = 1, advanced = true, needs = "blockEntityGuard")
+	public static int blockEntityUpdatesPerTick = 500;
+	@Entry(category = "Blocks", label = "Max sign texts per frame", help = "How many sign texts are drawn. Far ones are hidden first, the sign stays. Zero hides all sign text.", min = 0, advanced = true, needs = "blockEntityGuard", words = {"HIDDEN"})
+	public static int signTextsPerFrame = 1024;
+	@Entry(category = "Blocks", label = "Max pattern layers per frame", help = "How many banner patterns are drawn. Banners over this look plain.", min = 0, advanced = true, needs = "bannerGuard", words = {"HIDDEN"})
 	public static int bannerLayersPerFrame = 4096;
-	@Entry(category = "Blocks", label = "Max gateway beams per frame", help = "Limits beams above end gateways. Zero hides the beams while gateways remain usable.", min = 0)
-	public static int gatewayBeamsPerFrame = 32;
-	@Entry(category = "Blocks", label = "Max show-air volume in blocks", help = "Above this volume the bounding box remains visible but air markers are skipped. Volume is width times height times depth.", min = 1)
-	public static int structureMaxShowAirVolume = 32768;
-	@Entry(category = "Blocks", label = "Max air markers per frame", help = "Limits individual air markers drawn inside structure boxes. Zero hides these markers.", min = 0)
-	public static int structureMaxMarkersPerFrame = 20000;
-	@Entry(category = "Blocks", label = "Max test errors per frame", help = "Limits visible error markers for test instance blocks. Zero hides markers without changing the test result.", min = 0)
-	public static int testErrorMarkersPerFrame = 256;
 
 	// Particles
-	@Entry(category = "Particles", label = "Limit particles", help = "Limits server and local particles, including fireworks, clouds, totems and repeated emitters. Large effects may look thinner.")
+	@Entry(category = "Particles", label = "Limit particles", help = "Limits particles from the server and from your own game. Large effects may look thinner.", words = {"LAG"})
 	public static volatile boolean particles = true;
-	@Entry(category = "Particles", label = "Max particle packets per second", help = "Limits separate particle messages before they reach the game thread. One message can request many particles.", min = 1, max = 1000000)
-	public static volatile int particlePacketsPerSecond = 8192;
-	@Entry(category = "Particles", label = "Max particles per packet", help = "Limits particles created by a single server request. Raise this if one large effect looks sparse.", min = 1)
-	public static int particleMaxPerPacket = 4096;
-	@Entry(category = "Particles", label = "Max particles per refill period", help = "Shared allowance for all server particle requests. This many particles become available again over the period below.", min = 1)
+	@Entry(category = "Particles", label = "Max server particles per second", help = "For all particle effects from the server together. Particles over this are left out.", min = 1, advanced = true, needs = "particles", words = {"HIDDEN"})
 	public static int particleMaxPerWindow = 32768;
-	@Entry(category = "Particles", label = "Refill period in ms", help = "Time to refill an empty allowance. At 1,000 ms the allowance refills once per second. Longer periods reduce the sustained rate.", min = 50, max = 60000)
-	public static int particleWindowMs = 1000;
-	@Entry(category = "Particles", label = "Max local particles per second", help = "Sets the rate for client effects and a separate allowance of the same size for fireworks. Clouds also have a per-tick safety cap.", min = 100)
+	@Entry(category = "Particles", label = "Max particles in one effect", help = "For one effect from the server. Raise this if a big effect looks thin.", min = 1, advanced = true, needs = "particles", words = {"HIDDEN"})
+	public static int particleMaxPerPacket = 4096;
+	@Entry(category = "Particles", label = "Max server particle effects per second", help = "One /particle command is one effect, however many particles it has.", min = 1, max = 1000000, advanced = true, needs = "particles")
+	public static volatile int particlePacketsPerSecond = 30000;
+	@Entry(category = "Particles", label = "Max normal game particles per second", help = "For particles your game makes by itself, such as from torches and spawners.", min = 100, advanced = true, needs = "particles")
 	public static int particleLocalPerSecond = 40000;
-	@Entry(category = "Particles", label = "Max block effects per tick", help = "Limits visual events such as bone meal and block breaking. Sound-only events are excluded.", min = 1)
-	public static int levelEventsPerTick = 512;
+	@Entry(category = "Particles", label = "Max block effects per tick", help = "For effects such as breaking blocks and bone meal.", min = 1, advanced = true, needs = "particles")
+	public static int levelEventsPerTick = 500;
 
 	// Sounds
-	@Entry(category = "Sounds", label = "Limit /stopsound spam", help = "Skips duplicate /stopsound requests until a new sound plays.")
+	@Entry(category = "Sounds", label = "Limit /stopsound spam", help = "Ignores repeated /stopsound commands when there is nothing new to stop.")
 	public static boolean stopSoundFix = true;
-	@Entry(category = "Sounds", label = "Max /stopsound calls per tick", help = "After this many /stopsound calls in one tick, further calls are ignored until the next tick. Raise this if sounds seem off.", min = 1, max = 10000)
-	public static int stopSoundMaxPerTick = 512;
-	@Entry(category = "Sounds", label = "Limit long sounds", help = "Limits repeated starts of music, discs and other sounds marked for streaming by the resource pack. Ordinary short sounds such as note blocks are exempt.")
+	@Entry(category = "Sounds", label = "Limit sound spam", help = "Limits music, discs and other long sounds that start again and again.", words = {"LAG"})
 	public static boolean soundSpamFix = true;
-	@Entry(category = "Sounds", label = "Max identical long sounds per tick", help = "How many times one long sound can start in a tick. Raise this for maps that rapidly restart the same track.", min = 1, max = 10000)
-	public static int soundMaxSamePerTick = 32;
-	@Entry(category = "Sounds", label = "Max long sound starts per second", help = "Shared across all long sounds. The allowance refills continuously. Existing playback continues when the limit is reached.", min = 1, max = 10000)
-	public static int soundMaxStreamingPerSecond = 256;
+	@Entry(category = "Sounds", label = "Max /stopsound calls per tick", help = "How many /stopsound commands can run in a tick. Raise this if sounds keep playing when they should stop.", min = 1, max = 10000, advanced = true, needs = "stopSoundFix")
+	public static int stopSoundMaxPerTick = 500;
+	@Entry(category = "Sounds", label = "Max starts of one long sound per tick", help = "How many times one long sound can start in a tick. Raise this for maps that rapidly restart the same track.", min = 1, max = 10000, advanced = true, needs = "soundSpamFix")
+	public static int soundMaxSamePerTick = 30;
+	@Entry(category = "Sounds", label = "Max long sound starts per second", help = "How many long sounds can start each second, all of them together.", min = 1, max = 10000, advanced = true, needs = "soundSpamFix")
+	public static int soundMaxStreamingPerSecond = 250;
 
-	// World
-	@Entry(category = "World", label = "Reject invalid rotations", help = "If either yaw or pitch is invalid or too large, both angles stay unchanged. A valid teleport still moves you.")
-	public static boolean rotationFix = true;
-	@Entry(category = "World", label = "Max server angle in degrees", help = "Checks each yaw or pitch value sent by the server, including relative turns. Yaw can accumulate across turns, so the default allows 1,000 full turns. If either value exceeds the limit, both are ignored. Mouse movement is unaffected.", min = 360, max = 1000000)
-	public static int rotationMax = 360_000;
-	@Entry(category = "World", label = "Check teleport coordinates", help = "Rejects unsafe positions and movement values. The rotation check separately controls which way you face.")
+	// Crash fixes
+	@Entry(category = "Fixes", label = "Vanilla crash fixes", help = "Fixes many crashes in Minecraft itself, such as broken sounds, items, recipes, world borders and resource packs. Leave this on.", words = {"CRASH"})
+	public static boolean vanillaCrashFixes = true;
+	@Entry(category = "Fixes", label = "Prevent bundle crashes", help = "Stops crashes when you hover over or use a bundle with broken items. The items stay in it.", words = {"CRASH"})
+	public static boolean bundleFix = true;
+	@Entry(category = "Fixes", label = "Warn about broken bundles", help = "Shows a red line on items that would crash the game without this mod.", words = {"CRASH"})
+	public static boolean bundleWarning = true;
+	@Entry(category = "Fixes", label = "Block impossible teleports", help = "Ignores teleports far outside the world and slows down extreme speeds. Both can freeze the game.", words = {"CRASH"})
 	public static boolean teleportGuard = true;
-	@Entry(category = "World", label = "Check explosions", help = "Rejects invalid positions, radii and knockback. Limits the size of the explosion effect drawn on your client.")
-	public static boolean explosionGuard = true;
-	@Entry(category = "World", label = "Max server view distance in chunks", help = "Limits how much chunk storage a server can request. This does not increase the render distance in video settings.", min = 32, max = 512)
-	public static int maxViewDistance = 128;
-	@Entry(category = "World", label = "Chunk ban fix", help = "Allows larger block data when loading a chunk. This can prevent repeated disconnects but can use more memory.")
+	@Entry(category = "Fixes", label = "Chunk ban fix", help = "A block or item with too much data can kick you every time you come near it. This lets it load.", words = {"KICK"})
 	public static boolean chunkBanFix = true;
+	@Entry(category = "Fixes", label = "Block impossible explosions", help = "Ignores explosions with impossible values and limits the particles of huge ones.", advanced = true, words = {"CRASH"})
+	public static boolean explosionGuard = true;
+	@Entry(category = "Fixes", label = "Ignore impossible turns", help = "Ignores turns from the server that are far too big and could freeze the game. Teleports still move you.", advanced = true, words = {"CRASH"})
+	public static boolean rotationFix = true;
+	@Entry(category = "Fixes", label = "Max turn by the server in degrees", help = "How far a server can turn you at once. Your mouse isn't affected.", min = 360, max = 1000000, advanced = true, needs = "rotationFix")
+	public static int rotationMax = 360_000;
 
 	// Connection
-	@Entry(category = "Connection", label = "Add disconnect button while joining", help = "Adds a disconnect button to the loading screen when you join a server, so you can leave without waiting for the world to appear.")
+	@Entry(category = "Connection", label = "Add disconnect button while joining", help = "Adds a button to the loading screen, so you can leave a server before the world appears.", words = {"KICK"})
 	public static boolean loadingDisconnectButton = true;
-	@Entry(category = "Connection", label = "Hold Esc to disconnect", help = "Holding Esc for 3 seconds always leaves the server or world, even if a server keeps opening or closing screens.")
+	@Entry(category = "Connection", label = "Hold Esc to disconnect", help = "Holding Esc for about 3 seconds always leaves the server or world, even if a server keeps opening or closing screens.", words = {"KICK"})
 	public static boolean holdEscToLeave = true;
-	@Entry(category = "Connection", label = "Disconnect at sustained low FPS", help = "Disconnects after consecutive slow frames in multiplayer. Resource reloads, loading screens and unfocused windows reset the count.")
+	@Entry(category = "Connection", label = "Ignore server resource packs", help = "Tells servers you loaded their pack without actually downloading it.", words = {"PACK"})
+	public static volatile boolean skipServerPacks = false;
+	@Entry(category = "Connection", label = "Disconnect when FPS stays very low", help = "Disconnects when several frames in a row are very slow. Only in multiplayer.", words = {"LAG", "KICK"})
 	public static boolean lowFpsDisconnect = true;
-	@Entry(category = "Connection", label = "Slow frame threshold in ms", help = "A frame taking this long or longer counts as slow. At 500 ms this is about 2 FPS. Higher values are more forgiving.", min = 50, max = 600000)
-	public static int lowFpsFrameMs = 500;
-	@Entry(category = "Connection", label = "Max consecutive slow frames", help = "How many slow frames in a row trigger a disconnect. One faster frame resets the count.", min = 2, max = 100000)
-	public static int lowFpsFrames = 6;
-	@Entry(category = "Connection", label = "Disconnect on freezes", help = "Leaves the server if the game freezes, and stops what it was stuck on so you get back to the menu. Pauses during pack reloads and loss of focus.")
+	@Entry(category = "Connection", label = "Disconnect on freezes", help = "Leaves the server if the game freezes, so you get back to the menu. Only in multiplayer.", words = {"KICK", "CRASH"})
 	public static volatile boolean freezeDisconnect = true;
-	@Entry(category = "Connection", label = "Seconds frozen before disconnecting", help = "How long the game can go without a frame before it disconnects. Zero never disconnects.", min = 0, max = 3600)
+	@Entry(category = "Connection", label = "Freeze seconds before disconnecting", help = "How long the game can go without a frame before it disconnects. Zero never disconnects.", min = 0, max = 3600, needs = "freezeDisconnect", words = {"KICK", "CRASH"})
 	public static volatile int freezeWatchdogSeconds = 4;
-	@Entry(category = "Connection", label = "Seconds frozen before disconnecting while joining", help = "How long the game can go without a frame on the joining and dimension loading screens, where slow frames are normal. Zero never disconnects.", min = 0, max = 3600)
-	public static volatile int joiningFreezeSeconds = 30;
-	@Entry(category = "Connection", label = "Recover from freezes and crashes", help = "Drops whatever froze or crashed the game, such as a packet, an entity or one frame, and keeps you in the world. If it still keeps crashing, you go back to the menu. It can't save every freeze.")
+	@Entry(category = "Connection", label = "Recover from freezes and crashes", help = "Removes what froze or crashed the game, such as one entity, and keeps you in the world. If it still keeps crashing, you go back to the menu. It can't save every freeze.", words = {"KICK", "CRASH"})
 	public static volatile boolean recoverRendering = true;
-	@Entry(category = "Connection", label = "Seconds frozen before recovering", help = "How long the game can go without a frame before it tries to recover. Keep this below the disconnect time, or it disconnects first.", min = 1, max = 3600)
+	@Entry(category = "Connection", label = "Freeze seconds before recovering", help = "How long the game can go without a frame before it tries to recover. Keep this below the disconnect time, or it disconnects first.", min = 1, max = 3600, advanced = true, needs = "recoverRendering", words = {"CRASH"})
 	public static volatile int recoverSeconds = 2;
+	@Entry(category = "Connection", label = "Freeze seconds while joining", help = "How long the game can go without a frame on the joining and dimension loading screens before it disconnects (slow frames are normal there). Zero never disconnects.", min = 0, max = 3600, advanced = true, needs = "freezeDisconnect", words = {"KICK", "CRASH"})
+	public static volatile int joiningFreezeSeconds = 30;
+	@Entry(category = "Connection", label = "Slow frame time in ms", help = "A frame that takes this long or longer counts as slow. 500 ms is about 2 FPS.", min = 50, max = 600000, advanced = true, needs = "lowFpsDisconnect", words = {"LAG"})
+	public static int lowFpsFrameMs = 500;
+	@Entry(category = "Connection", label = "Slow frames before disconnecting", help = "How many slow frames in a row trigger a disconnect. One faster frame starts the count again.", min = 2, max = 100000, advanced = true, needs = "lowFpsDisconnect", words = {"LAG", "KICK"})
+	public static int lowFpsFrames = 20;
+
+	// Fixed limits. These used to be settings, but nobody needs to change them.
+	public static int debugLineMaxLength = 512;
+	public static int maxWaypointsDrawn = 256;
+	public static int maxHealthDrawn = 2048;
+	public static int entityPauseMinEntities = 2000;
+	public static int maxStuckArrows = 256;
+	public static int gatewayBeamsPerFrame = 32;
+	public static int structureMaxShowAirVolume = 32768;
+	public static int structureMaxMarkersPerFrame = 20000;
+	public static int testErrorMarkersPerFrame = 256;
+	public static int maxViewDistance = 128;
+	public static int particleWindowMs = 1000;
 
 	public static final Map<String, String> DEFAULTS = new HashMap<>();
 	private static final List<Field> ENTRIES = findEntries();
@@ -363,8 +362,7 @@ public class Config {
 		load(configFile());
 	}
 
-	// Raise FORMAT when a setting is renamed or changes meaning, and convert the old value in upgrade.
-	// New settings don't need this: they are added with their default.
+	// New settings are added with their default. Older files are only saved again with this number.
 	private static final int FORMAT = 1;
 	private static final String FORMAT_KEY = "configFormat";
 
@@ -376,10 +374,6 @@ public class Config {
 		}
 	}
 
-	private static void upgrade(Properties props, int from) {
-		// 0 to 1 only added the number itself
-	}
-
 	static void load(Path file) {
 		if (!Files.exists(file)) {
 			save(file);
@@ -389,44 +383,75 @@ public class Config {
 		try (Reader reader = Files.newBufferedReader(file)) {
 			props.load(reader);
 		} catch (IOException | IllegalArgumentException e) {
-			CrashCushion.LOGGER.warn("Couldn't read {}", file, e);
+			LOGGER.warn("Couldn't read {}", file, e);
 			return;
 		}
-		int format = formatOf(props);
-		if (format < FORMAT) upgrade(props, format);
-		boolean missing = format < FORMAT;
+		boolean missing = formatOf(props) < FORMAT;
 		for (Field field : entries()) {
 			String value = props.getProperty(field.getName());
 			if (value == null) {
 				missing = true;
 			} else if (!set(field, value.trim())) {
-				CrashCushion.LOGGER.warn("Ignoring invalid setting {}", field.getName());
+				LOGGER.warn("Ignoring invalid setting {}", field.getName());
 			}
 		}
 		if (missing) save(file);
 	}
 
-	public static boolean set(Field field, String value) {
+	// the value as the field's own type, or null if it isn't allowed
+	private static @Nullable Object parse(Field field, String value) {
 		Entry entry = field.getAnnotation(Entry.class);
 		try {
 			if (field.getType() == boolean.class) {
-				if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) return false;
-				field.setBoolean(null, Boolean.parseBoolean(value));
+				return value.equalsIgnoreCase("true") ? Boolean.TRUE : value.equalsIgnoreCase("false") ? Boolean.FALSE : null;
 			} else if (field.getType() == int.class) {
 				int v = Integer.parseInt(value);
-				if (v < entry.min() || v > entry.max()) return false;
-				field.setInt(null, v);
-			} else if (field.getType() == HudPosition.class) {
-				field.set(null, HudPosition.valueOf(value));
+				return v < entry.min() || v > entry.max() ? null : (Object) v;
 			} else if (field.getType() == double.class) {
 				double v = Double.parseDouble(value);
-				if (!Double.isFinite(v) || v < entry.min() || v > entry.max()) return false;
-				field.setDouble(null, v);
+				return !Double.isFinite(v) || v < entry.min() || v > entry.max() ? null : (Object) v;
 			}
+			return HudPosition.valueOf(value);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	public static boolean allows(Field field, String value) {
+		return parse(field, value) != null;
+	}
+
+	public static boolean set(Field field, String value) {
+		Object parsed = parse(field, value);
+		if (parsed == null) return false;
+		try {
+			field.set(null, parsed);
 			return true;
-		} catch (IllegalArgumentException | IllegalAccessException e) {
+		} catch (IllegalAccessException e) {
 			return false;
 		}
+	}
+
+	public static boolean isDefault(Field field) {
+		return get(field).equals(DEFAULTS.get(field.getName()));
+	}
+
+	// The first switch that is off and makes this setting do nothing, or null.
+	public static @Nullable Field offSwitch(Field field) {
+		String needs = field.getAnnotation(Entry.class).needs();
+		if (needs.isEmpty()) return null;
+		try {
+			Field other = Config.class.getField(needs);
+			Field above = other.isAnnotationPresent(Entry.class) ? offSwitch(other) : null;
+			return above != null ? above : other.getBoolean(null) ? null : other;
+		} catch (ReflectiveOperationException e) {
+			return null;
+		}
+	}
+
+	// it only recovers if that comes before disconnecting
+	public static boolean recoversTooLate() {
+		return recoverRendering && freezeDisconnect && freezeWatchdogSeconds > 0 && recoverSeconds >= freezeWatchdogSeconds;
 	}
 
 	public static String get(Field field) {
@@ -447,10 +472,15 @@ public class Config {
 		for (Field field : entries()) {
 			props.setProperty(field.getName(), get(field));
 		}
-		try (Writer writer = Files.newBufferedWriter(file)) {
-			props.store(writer, "Crash Cushion");
+		// If the game dies halfway, the old file has to be still there. An empty one would load as all defaults.
+		Path unfinished = file.resolveSibling(file.getFileName() + ".tmp");
+		try {
+			try (Writer writer = Files.newBufferedWriter(unfinished)) {
+				props.store(writer, "Crash Cushion");
+			}
+			Files.move(unfinished, file, StandardCopyOption.REPLACE_EXISTING);
 		} catch (IOException e) {
-			CrashCushion.LOGGER.warn("Couldn't save {}", file, e);
+			LOGGER.warn("Couldn't save {}", file, e);
 		}
 	}
 }

@@ -25,6 +25,11 @@ public final class GlyphGuard {
 		long now = System.currentTimeMillis();
 		if (now - picked <= REPICK_MS) return;
 		picked = now;
+		clear();
+	}
+
+	// also when a font throws its textures away
+	public static void clear() {
 		POOLS.clear();
 		lastSource = null;
 		lastPools = null;

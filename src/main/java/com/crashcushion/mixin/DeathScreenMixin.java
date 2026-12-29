@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public abstract class DeathScreenMixin {
 	@ModifyVariable(method = "<init>", at = @At("HEAD"), argsOnly = true)
 	private static @Nullable Component crashcushion$clipMessage(@Nullable Component message) {
-		return TextGuard.clipHud(message);
+		return TextGuard.clipTitle(message);
 	}
 }

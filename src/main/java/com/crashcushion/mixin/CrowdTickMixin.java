@@ -1,22 +1,16 @@
 package com.crashcushion.mixin;
 
 import com.crashcushion.guard.CrowdGuard;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 // see CrowdGuard
 @Mixin(ClientLevel.class)
 public abstract class CrowdTickMixin {
-	@Inject(method = "tickEntities", at = @At("HEAD"))
-	private void crashcushion$startTick(CallbackInfo ci) {
-		CrowdGuard.startTick();
-	}
-
-	@Inject(method = "tickEntities", at = @At("RETURN"))
-	private void crashcushion$endTick(CallbackInfo ci) {
-		CrowdGuard.endTick();
+	@WrapMethod(method = "tickEntities")
+	private void crashcushion$tickEntities(Operation<Void> original) {
+		CrowdGuard.tick(original::call);
 	}
 }

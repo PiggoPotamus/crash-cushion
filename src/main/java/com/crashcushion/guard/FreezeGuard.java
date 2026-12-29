@@ -1,15 +1,22 @@
 package com.crashcushion.guard;
 
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.HashSet;
 import com.crashcushion.Alert;
 import com.crashcushion.Config;
 import com.crashcushion.CrashCushion;
+import com.google.common.util.concurrent.ExecutionError;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
+import net.minecraft.util.thread.BlockableEventLoop;
 import org.jspecify.annotations.Nullable;
 
 // Keeps the game going when part of it crashes or never finishes. Everything runs in parts: a packet, the
@@ -42,8 +49,10 @@ public final class FreezeGuard {
 	}
 
 	private static volatile long frame;
-	private static volatile long part; // a new number whenever one starts or ends
-	private static volatile Section section = Section.NONE;
+	// Only the client thread writes these two, for every entity and block. setRelease doesn't wait until the watchdog
+	// can see them, like volatile does. If that one asks too late because of it, stop() sees the newest and ignores it.
+	private static final AtomicLong PART = new AtomicLong(); // a new number whenever one starts or ends
+	private static final AtomicReference<Section> SECTION = new AtomicReference<>(Section.NONE);
 	private static volatile @Nullable Request request;
 	private static final Attempts ATTEMPTS = new Attempts();
 
@@ -54,6 +63,8 @@ public final class FreezeGuard {
 	private static long menuFrame = -1;
 	private static boolean logged;
 	private static long lastLog;
+	private static final int MAX_KINDS = 50;
+	private static final Set<String> KINDS = new HashSet<>();
 
 	// only used by the watchdog
 	private static long seenPart = -1;
@@ -65,8 +76,12 @@ public final class FreezeGuard {
 		private boolean any;
 		private long last;
 
+		synchronized boolean free(long now) {
+			return !any || now - last >= ONCE_PER_NANOS;
+		}
+
 		synchronized boolean claim(long now) {
-			if (any && now - last < ONCE_PER_NANOS) return false;
+			if (!free(now)) return false;
 			any = true;
 			last = now;
 			return true;
@@ -85,8 +100,10 @@ public final class FreezeGuard {
 
 	private static void stop() {
 		Request asked = request;
-		if (asked == null || !CrashCushion.onClientThread() || asked.frame != frame || section == Section.NONE) return;
-		if (!asked.leaving && (asked.part == WHOLE_FRAME ? section != Section.VISUAL : asked.part != part)) return;
+		if (asked == null || !CrashCushion.onClientThread() || asked.frame != frame || SECTION.getPlain() == Section.NONE) return;
+		if (!asked.leaving && (asked.part == WHOLE_FRAME ? SECTION.getPlain() != Section.VISUAL : asked.part != PART.getPlain())) return;
+		// Only now, since what was slow can also finish by itself.
+		if (!asked.leaving && !stopping && !ATTEMPTS.claim(System.nanoTime())) return;
 		stopping = true;
 		throw new StuckError();
 	}
@@ -98,16 +115,23 @@ public final class FreezeGuard {
 	}
 
 	static boolean recover(long stuckFrame) {
-		if (section != Section.VISUAL || !ATTEMPTS.claim(System.nanoTime())) return false;
-		request = new Request(stuckFrame, WHOLE_FRAME, false);
+		return SECTION.get() == Section.VISUAL && ask(new Request(stuckFrame, WHOLE_FRAME, false));
+	}
+
+	// only once for the same thing, and never instead of leaving
+	private static boolean ask(Request next) {
+		Request asked = request;
+		if (asked != null && asked.frame == next.frame && (asked.leaving || asked.equals(next))) return false;
+		if (!ATTEMPTS.free(System.nanoTime())) return false;
+		request = next;
 		return true;
 	}
 
 	// Dropping a packet or an entity is worse than skipping a frame, so it has to be the same one all the time.
 	// Counting how often it was seen leaves out the time the whole computer was busy or asleep.
 	static boolean stuckInGame(int times) {
-		long now = part;
-		if (section != Section.GAME || now != seenPart) {
+		long now = PART.get();
+		if (SECTION.get() != Section.GAME || now != seenPart) {
 			seenPart = now;
 			seenTimes = 0;
 			return false;
@@ -117,10 +141,14 @@ public final class FreezeGuard {
 		return true;
 	}
 
+	// what it's doing is meant to take long
+	static void notStuck() {
+		seenPart = -1;
+		seenTimes = 0;
+	}
+
 	static boolean recoverGame() {
-		if (!ATTEMPTS.claim(System.nanoTime())) return false;
-		request = new Request(frame, seenPart, false);
-		return true;
+		return ask(new Request(frame, seenPart, false));
 	}
 
 	static void leave(long stuckFrame) {
@@ -132,6 +160,7 @@ public final class FreezeGuard {
 	static void newFrame(Minecraft mc) {
 		frame++;
 		request = null;
+		causeGone = false;
 		if (mc.level == null) menuFrame = -1;
 	}
 
@@ -168,15 +197,54 @@ public final class FreezeGuard {
 		}
 	}
 
+	// For packets this mod held back. The game isn't handling packets anymore by then, so an error would close
+	// it instead of only disconnecting. The packet is only for the report.
+	public static void late(ClientCommonPacketListenerImpl listener, @Nullable Packet<?> packet, Runnable handle) {
+		if (packet != null && !listener.shouldHandleMessage(packet)) return;
+		try {
+			if (packet == null) game(() -> true, handle);
+			else packet(packet, handle);
+		} catch (Exception e) {
+			if (outOfMemory(e)) throw e;
+			listener.onPacketError(packet, e);
+		} catch (StackOverflowError | ExecutionError e) {
+			if (!Config.vanillaCrashFixes || !NestingGuard.outOfStack(e)) throw e;
+			listener.onPacketError(packet, new NestingGuard.TooDeep(e));
+		}
+	}
+
+	// A key or a click. The game already ignores most errors in those and keeps the screen open, so only
+	// the ones that would close it are handled here.
+	public static void input(Runnable work) {
+		RuntimeException[] ignored = {null};
+		game(Broken::screen, () -> {
+			try {
+				work.run();
+			} catch (RuntimeException e) {
+				if (stopping || BlockableEventLoop.isNonRecoverable(e)) throw e;
+				ignored[0] = e;
+			}
+		});
+		if (ignored[0] != null) throw ignored[0];
+	}
+
+	// For small things that can be left out without losing the part around them, like how one item looks.
+	// True if it can go on without it. Also used by the threads that build chunks.
+	public static boolean skip(Throwable e) {
+		if (CrashCushion.onClientThread() && stopping || !Config.recoverRendering || !survivable(e)) return false;
+		recovered("Part of the picture crashed", e);
+		return true;
+	}
+
 	// For something that was found to be the cause, but where the part around it has to be dropped too.
 	public static void blame(Cause cause) {
 		causeGone |= drop(cause);
 	}
 
 	private static boolean run(Section type, @Nullable Cause cause, Runnable work) {
-		Section outer = section;
-		section = type;
-		part++;
+		Section outer = SECTION.getPlain();
+		SECTION.setRelease(type);
+		nextPart();
 		try {
 			work.run();
 			if (!stopping) return true;
@@ -192,9 +260,13 @@ public final class FreezeGuard {
 			}
 			return false;
 		} finally {
-			section = outer;
-			part++;
+			SECTION.setRelease(outer);
+			nextPart();
 		}
+	}
+
+	private static void nextPart() {
+		PART.setRelease(PART.getPlain() + 1);
 	}
 
 	private static boolean leaving() {
@@ -224,24 +296,37 @@ public final class FreezeGuard {
 		if (mc.level == null && !goingToMenu()) return false;
 		boolean gone = drop(cause) || causeGone;
 		causeGone = false;
-		if (!gone && !ATTEMPTS.claim(System.nanoTime()) && !backToMenu(mc)) return false;
+		if (!gone && !ATTEMPTS.claim(System.nanoTime()) && !backToMenu(mc, e)) return false;
 		recovered("The game crashed", e);
 		return true;
 	}
 
-	private static boolean survivable(Throwable e) {
+	private static boolean outOfMemory(Throwable e) {
 		int depth = 0;
 		for (Throwable cause = e; cause != null && depth++ < 50; cause = cause.getCause()) {
-			if (cause instanceof OutOfMemoryError) return false;
+			if (cause instanceof OutOfMemoryError) return true;
 		}
-		return e instanceof Exception || e instanceof StackOverflowError || e instanceof LinkageError;
+		return false;
+	}
+
+	static boolean survivable(Throwable e) {
+		return !outOfMemory(e) && (e instanceof Exception || NestingGuard.outOfStack(e) || e instanceof LinkageError);
 	}
 
 	// It keeps crashing on something that can't be dropped. Better to lose the world than the whole game.
-	private static boolean backToMenu(Minecraft mc) {
+	private static boolean backToMenu(Minecraft mc, Throwable e) {
 		if (menuFrame >= 0) return goingToMenu();
 		menuFrame = frame;
-		mc.schedule(() -> ConnectionGuard.disconnect(mc, I18n.get("crashcushion.crashed")));
+		var listener = mc.getConnection();
+		var level = mc.level;
+		var player = mc.player;
+		String failure = e.getClass().getSimpleName();
+		mc.schedule(() -> {
+			// packets come first and can bring another dimension
+			if (listener != null && level != null && mc.getConnection() == listener && mc.level == level && mc.player == player) {
+				ConnectionGuard.kick(mc, I18n.get("crashcushion.crashed") + ": " + failure);
+			} else menuFrame = -1;
+		});
 		return true;
 	}
 
@@ -249,27 +334,50 @@ public final class FreezeGuard {
 		return menuFrame >= 0 && frame - menuFrame < LEAVE_FRAMES;
 	}
 
-	private static boolean drop(@Nullable Cause cause) {
-		if (cause == null) return false;
+	// Going back to the menu. Stopped halfway, the screen isn't ready yet and the game closes.
+	public static void finish(Runnable work) {
+		Section before = SECTION.getPlain();
+		SECTION.setRelease(Section.NONE);
 		try {
-			return cause.drop();
-		} catch (RuntimeException e) {
-			CrashCushion.LOGGER.warn("Couldn't drop the cause", e);
-			return false;
+			work.run();
+		} finally {
+			SECTION.setRelease(before);
 		}
 	}
 
-	private static void recovered(String what, @Nullable Throwable e) {
-		Alert.RECOVERED.hit();
-		// a server can send broken things all the time
-		long now = System.nanoTime();
-		if (logged && now - lastLog < LOG_NANOS) return;
-		logged = true;
-		lastLog = now;
-		CrashCushion.LOGGER.error("{}, skipping it and carrying on", what, e);
+	private static boolean drop(@Nullable Cause cause) {
+		if (cause == null) return false;
+		Section before = SECTION.getPlain();
+		SECTION.setRelease(Section.NONE); // the watchdog can't stop this, nothing would catch it
+		try {
+			return cause.drop();
+		} catch (Throwable e) {
+			if (!survivable(e)) throw e;
+			CrashCushion.LOGGER.warn("Couldn't drop the cause", e);
+			return false;
+		} finally {
+			SECTION.setRelease(before);
+		}
 	}
 
-	// for the tests
+	private static synchronized void recovered(String what, @Nullable Throwable e) {
+		Alert.RECOVERED.hit();
+		String dropped = CrashCushion.onClientThread() ? Broken.takeName() : null;
+		// a server can send broken things all the time, but the first of each kind should be in the log
+		long now = System.nanoTime();
+		String kind = e == null ? what : e.getClass().getName() + (e.getStackTrace().length == 0 ? "" : e.getStackTrace()[0]);
+		boolean first = KINDS.size() < MAX_KINDS && KINDS.add(kind);
+		if (!first && logged && now - lastLog < LOG_NANOS) return;
+		logged = true;
+		lastLog = now;
+		CrashCushion.LOGGER.error("{}, skipping it and carrying on{}", what, dropped == null ? "" : ". Left out: " + dropped, e);
+	}
+
+	static void onLogin() {
+		menuFrame = -1;
+	}
+
+	// for a new server
 	public static void forgetAttempts() {
 		ATTEMPTS.clear();
 	}

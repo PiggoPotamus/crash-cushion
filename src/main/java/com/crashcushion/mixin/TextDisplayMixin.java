@@ -1,7 +1,11 @@
 package com.crashcushion.mixin;
 
+import com.crashcushion.Config;
 import com.crashcushion.guard.TextDisplayGuard;
+import com.crashcushion.guard.TextGuard;
+import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.world.entity.Display;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -10,8 +14,12 @@ import org.spongepowered.asm.mixin.Unique;
 @Mixin(Display.TextDisplay.class)
 public abstract class TextDisplayMixin implements TextDisplayGuard.Cost {
 	@Shadow private Display.TextDisplay.CachedInfo clientDisplayCache;
+	@Shadow @Final private static EntityDataAccessor<Byte> DATA_STYLE_FLAGS_ID;
 	@Unique private Object crashcushion$costOf;
+	@Unique private boolean crashcushion$seeThrough;
 	@Unique private int crashcushion$cost;
+	@Unique private int crashcushion$fontVersion;
+	@Unique private int crashcushion$weight;
 
 	@Override
 	public boolean crashcushion$hasCache() {
@@ -20,9 +28,14 @@ public abstract class TextDisplayMixin implements TextDisplayGuard.Cost {
 
 	@Override
 	public int crashcushion$cost(Display.TextDisplay.CachedInfo info) {
-		if (info != this.crashcushion$costOf) {
-			this.crashcushion$cost = TextDisplayGuard.count(info);
+		boolean seeThrough = (((Display) (Object) this).getEntityData().get(DATA_STYLE_FLAGS_ID) & Display.TextDisplay.FLAG_SEE_THROUGH) != 0;
+		if (info != this.crashcushion$costOf || seeThrough != this.crashcushion$seeThrough
+				|| this.crashcushion$fontVersion != TextGuard.fontVersion || this.crashcushion$weight != Config.textDisplayObfuscatedCost) {
+			this.crashcushion$cost = TextDisplayGuard.count(info, seeThrough);
+			this.crashcushion$seeThrough = seeThrough;
 			this.crashcushion$costOf = info;
+			this.crashcushion$fontVersion = TextGuard.fontVersion;
+			this.crashcushion$weight = Config.textDisplayObfuscatedCost;
 		}
 		return this.crashcushion$cost;
 	}

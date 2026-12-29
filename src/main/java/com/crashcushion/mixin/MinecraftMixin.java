@@ -1,13 +1,12 @@
 package com.crashcushion.mixin;
 
-import com.crashcushion.guard.BannerGuard;
-import com.crashcushion.guard.BlockEntityGuard;
+import com.crashcushion.guard.PackLoad;
 import com.crashcushion.guard.ConnectionGuard;
 import com.crashcushion.Config;
-import com.crashcushion.guard.EntityGuard;
+import com.crashcushion.CrashCushion;
+import com.crashcushion.guard.DrawPass;
 import com.crashcushion.guard.FreezeGuard;
-import com.crashcushion.guard.GlyphGuard;
-import com.crashcushion.guard.TextDisplayGuard;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -15,8 +14,10 @@ import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.OutOfMemoryScreen;
 import net.minecraft.network.PacketProcessor;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -30,13 +31,42 @@ public abstract class MinecraftMixin {
 		if (((Minecraft) (Object) this).isSameThread()) ConnectionGuard.pauseMonitoring();
 	}
 
+	// Leaving can take long, like saving a big world, and stopping halfway would close the game.
+	@Inject(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V", at = @At("HEAD"))
+	private void crashcushion$leaving(CallbackInfo ci) {
+		ConnectionGuard.pauseMonitoring();
+		Minecraft mc = (Minecraft) (Object) this;
+		if (mc.getConnection() != null) ConnectionGuard.onDisconnected(mc.isLocalServer());
+	}
+
+	// clearClientLevel is the switch back to configuration on the same connection.
+	@Inject(method = {"disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V", "clearClientLevel"},
+		at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;level:Lnet/minecraft/client/multiplayer/ClientLevel;",
+			opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER))
+	private void crashcushion$detached(CallbackInfo ci) {
+		CrashCushion.leftWorld();
+	}
+
+	@Inject(method = "clearResourcePacksOnError", at = @At("HEAD"), cancellable = true)
+	private void crashcushion$keepOwnPacks(CallbackInfo ci, @Local(argsOnly = true) Throwable error) {
+		if (PackLoad.dropServerPacks((Minecraft) (Object) this, error)) ci.cancel();
+	}
+
+	// runTick also handles packets and jobs like building the search index.
+	@WrapMethod(method = "renderFrame")
+	private void crashcushion$drawFrame(boolean advance, Operation<Void> original) {
+		boolean before = DrawPass.drawing();
+		DrawPass.setDrawing(true);
+		try {
+			original.call(advance);
+		} finally {
+			DrawPass.setDrawing(before);
+		}
+	}
+
 	@Inject(method = "runTick", at = @At("HEAD"))
 	private void crashcushion$frame(boolean advanceGameTime, CallbackInfo ci) {
-		BlockEntityGuard.newFrame();
-		EntityGuard.newFrame();
-		GlyphGuard.newFrame();
-		TextDisplayGuard.newFrame();
-		BannerGuard.newPass();
+		DrawPass.newFrame();
 		ConnectionGuard.onFrame((Minecraft) (Object) this);
 	}
 
@@ -52,7 +82,9 @@ public abstract class MinecraftMixin {
 
 	@WrapOperation(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;tick()V"))
 	private void crashcushion$tick(Minecraft mc, Operation<Void> original) {
-		if (!FreezeGuard.left()) FreezeGuard.game(() -> original.call(mc));
+		if (FreezeGuard.left() || FreezeGuard.game(() -> original.call(mc))) return;
+		// It may have stopped after sending where you are. Without this one before the next, the server disconnects you.
+		if (mc.getConnection() != null && !mc.isPaused()) mc.getConnection().send(ServerboundClientTickEndPacket.INSTANCE);
 	}
 
 	// After running out of memory the game stops handling packets and never starts again, so joining a

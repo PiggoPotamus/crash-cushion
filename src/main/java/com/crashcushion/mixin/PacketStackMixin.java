@@ -2,6 +2,8 @@ package com.crashcushion.mixin;
 
 import com.crashcushion.Config;
 import com.crashcushion.guard.FreezeGuard;
+import com.crashcushion.guard.NestingGuard;
+import com.google.common.util.concurrent.ExecutionError;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.network.PacketListener;
@@ -17,9 +19,9 @@ public abstract class PacketStackMixin {
 	private void crashcushion$onlyDisconnect(Packet<?> packet, PacketListener listener, Operation<Void> original) {
 		try {
 			FreezeGuard.packet(packet, () -> original.call(packet, listener));
-		} catch (StackOverflowError e) {
-			if (!Config.vanillaCrashFixes) throw e;
-			throw new IllegalStateException("Packet is nested too deeply", e);
+		} catch (StackOverflowError | ExecutionError e) {
+			if (!Config.vanillaCrashFixes || !NestingGuard.outOfStack(e)) throw e;
+			throw new NestingGuard.TooDeep(e);
 		}
 	}
 }

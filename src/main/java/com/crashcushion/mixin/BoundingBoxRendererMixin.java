@@ -22,20 +22,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 // Structure, jigsaw and test instance blocks with "show air" draw a marker on every air block in
 // their box, every frame. A 48x48x48 box is 110k markers each, so a few of them lock up the game.
+// Lots of small ones do too, so all of them share a limit.
 @Mixin(BlockEntityWithBoundingBoxRenderer.class)
 public abstract class BoundingBoxRendererMixin {
 	@Inject(method = "extract", at = @At("HEAD"), cancellable = true)
 	private static <T extends BlockEntity & BoundingBoxRenderable> void crashcushion$skipHugeScan(T blockEntity, BlockEntityWithBoundingBoxRenderState state, CallbackInfo ci) {
-		if (!Config.blockEntityGuard) return;
+		if (!Config.blockEntityGuard || blockEntity.renderMode() != BoundingBoxRenderable.Mode.BOX_AND_INVISIBLE_BLOCKS) return;
+		LocalPlayer player = Minecraft.getInstance().player;
+		if (player == null || !player.canUseGameMasterBlocks() && !player.isSpectator()) return; // it doesn't look for air then
 		BoundingBoxRenderable.RenderableBox box = blockEntity.getRenderableBox();
-		BoundingBoxRenderable.Mode mode = blockEntity.renderMode();
 		Vec3i size = box.size();
 		long volume = (long) Math.max(0, size.getX()) * Math.max(0, size.getY()) * Math.max(0, size.getZ());
-		if (volume <= Config.structureMaxShowAirVolume) return;
-		LocalPlayer player = Minecraft.getInstance().player;
-		state.isVisible = player != null && (player.canUseGameMasterBlocks() || player.isSpectator());
+		if (BlockEntityGuard.lookForAir(volume)) return;
+		state.isVisible = true;
 		state.box = box;
-		state.mode = mode == BoundingBoxRenderable.Mode.BOX_AND_INVISIBLE_BLOCKS ? BoundingBoxRenderable.Mode.BOX : mode;
+		state.mode = BoundingBoxRenderable.Mode.BOX;
 		state.invisibleBlocks = null;
 		state.structureVoids = null;
 		Alert.STRUCTURE.hit();

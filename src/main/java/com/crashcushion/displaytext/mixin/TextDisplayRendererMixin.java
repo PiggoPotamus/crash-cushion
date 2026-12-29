@@ -23,7 +23,9 @@ import java.util.List;
 public class TextDisplayRendererMixin {
 	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Display$TextDisplay;Lnet/minecraft/client/renderer/entity/state/TextDisplayEntityRenderState;F)V", at = @At("TAIL"))
 	private void displaytext$passCache(Display.TextDisplay entity, TextDisplayEntityRenderState state, float partialTicks, CallbackInfo ci) {
-		((TextCache.Holder) state).displaytext$cache(((TextCache.Holder) entity).displaytext$cache());
+		if ((Object) state instanceof TextCache.Holder to && (Object) entity instanceof TextCache.Holder from) {
+			to.displaytext$cache(from.displaytext$cache());
+		}
 	}
 
 	/** The second use of lines() is the loop that submits them one by one. */
@@ -34,7 +36,8 @@ public class TextDisplayRendererMixin {
 			@Local(argsOnly = true) TextDisplayEntityRenderState state, @Local(argsOnly = true) PoseStack poseStack,
 			@Local(argsOnly = true) SubmitNodeCollector collector, @Local(argsOnly = true) int light, @Local(argsOnly = true) float progress) {
 		List<Display.TextDisplay.CachedLine> lines = original.call(info);
-		if (!Config.optimiseTextDisplays || lines.isEmpty()) {
+		TextCache cache = (Object) state instanceof TextCache.Holder holder ? holder.displaytext$cache() : null;
+		if (!Config.optimiseTextDisplays || lines.isEmpty() || cache == null || !DisplayText.canDraw()) {
 			return lines;
 		}
 
@@ -43,7 +46,7 @@ public class TextDisplayRendererMixin {
 		boolean shadow = (flags & Display.TextDisplay.FLAG_SHADOW) != 0;
 		boolean seeThrough = (flags & Display.TextDisplay.FLAG_SEE_THROUGH) != 0;
 		int color = text.textOpacity().get(progress) << 24 | 0xFFFFFF;
-		DisplayText all = new DisplayText(((TextCache.Holder) state).displaytext$cache(), info, Display.TextDisplay.getAlign(flags), shadow);
+		DisplayText all = new DisplayText(cache, info, Display.TextDisplay.getAlign(flags), shadow);
 		collector.submitText(poseStack, 0, 0, all, shadow, seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET, light, color, 0, 0);
 		return List.of();
 	}

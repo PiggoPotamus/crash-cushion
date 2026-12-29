@@ -10,33 +10,53 @@ def widener = "src/accesswidener/${modern ? '26.4' : '26.3'}"
 if (newText) loom.accessWidenerPath = file("$widener/crashcushion.accesswidener")
 // 26.3 introduced the SDL and RenderPearl paths. Mojang fixed MC-313113,
 // MC-310211 and MC-313342 in 26.4.
-def omit = mc == '26.3' ? [] : ['ClipboardManagerMixin', 'GuiRendererMixin']
-if (modern) omit += ['CreakingHeartBlockMixin', 'MerchantScreenMixin']
-if (legacy) omit += ['ClientClockManagerMixin', 'BundleContentsMixin', 'BundleSelectedItemSpecialRendererMixin', 'ClientBundleTooltipMixin', 'EntityFluidInteractionMixin', 'BundleContentsMutableMixin']
-if (oldRenderer) omit += ['ChunkBlockEntityInfoMixin', 'PostEffectsMixin'] // /posteffect came in 26.3
+def omit = mc == '26.3' ? [] : ['ClipboardManagerMixin']
+if (mc != '26.3' && mc != '26.2') omit += ['GuiRendererMixin'] // older ones don't check the size
+if (legacy) omit += ['SoundCacheMixin'] // F3 has it since 26.1
+if (legacy) omit += ['EntityWaterMixin'] // EntityFluidInteractionMixin has the water there
+if (legacy) omit += ['SectionSizeMixin', 'SectionBufferMixin', 'SectionBuilderMixin'] // each section had its own buffer
+if (modern) omit += ['CreakingHeartBlockMixin', 'MerchantScreenMixin', 'StringSplitterMixin']
+if (legacy) omit += ['ClientClockManagerMixin', 'BundleContentsMixin', 'BundleSelectedItemSpecialRendererMixin', 'ClientBundleTooltipMixin', 'BundleInBundleMixin']
+if (oldRenderer) omit += ['BundleItemWeightMixin', 'PostEffectsMixin'] // /posteffect came in 26.3
+if (oldRenderer) omit += ['PalettedTextureManagerMixin', 'EquipmentLayerRendererMixin', 'TrimTextures'] // so did making trims while playing
 // Recovering a frame needs the renderer from 26.3.
-if (oldRenderer) omit += ['RecoverBlockEntityMixin', 'RecoverDrawnEntityMixin', 'RecoverEntityMixin', 'RecoverEntityTickMixin', 'RecoverExtractMixin', 'RecoverLevelMixin', 'RecoverTickMixin', 'RecoverFrameMixin', 'RecoverGuiMixin', 'RecoverLetterMixin', 'RecoverParticleMixin', 'RecoverPassMixin', 'RecoverPickMixin', 'RecoverTextMixin', 'RecoverVerticesMixin']
-if (early) omit += 'GeyserEruptionParticleMixin' // sulfur geysers came in 26.2
+if (oldRenderer) omit += ['RecoverBlockEntityMixin', 'RecoverDrawnBlockMixin', 'RecoverDrawnEntityMixin', 'RecoverEntityMixin', 'RecoverEntityTickMixin', 'RecoverExtractMixin', 'RecoverLevelMixin', 'RecoverTickMixin', 'RecoverFrameMixin', 'RecoverGuiMixin', 'RecoverLetterMixin', 'RecoverParticleMixin', 'RecoverPassMixin', 'RecoverPickMixin', 'RecoverTextMixin', 'RecoverVerticesMixin', 'RecoverItemMixin', 'RecoverKeyMixin', 'RecoverLateCrashMixin', 'RecoverMouseMixin', 'RecoverParticlesMixin', 'RecoverScreenMixin', 'RecoverSectionMixin', 'RecoverSodiumMixin']
+if (oldRenderer) omit += ['TransientBlocksMixin'] // so did drawing landed blocks on their own
+if (early) omit += ['GeyserEruptionParticleMixin', 'RenderTypeGroupMixin'] // sulfur geysers and sorting by render type came in 26.2
+if (!modern) omit += ['DialogEmailMixin'] // dialogs look for e-mail addresses since 26.4
 def variants = tasks.register('prepareSources', Sync) {
 	inputs.property 'target', mc
+	inputs.file 'gradle/compat.gradle' // gradle doesn't notice changed rules by itself
 	if (modern) from 'src/modern/java'
 	if (early) from('src/early/java') {
-		if (legacy) filter { it.replace('"extractLevel"', '"renderLevel"') }
+		if (legacy) filter { it.replace('"extractLevel"', '"renderLevel"').replace('state/level/LevelRenderState', 'state/LevelRenderState') }
+		if (legacy) exclude '**/SectionBufferMixin.java'
 	}
-	if (oldRenderer && !legacy) from 'src/oldBundle/java'
+	if (legacy) from 'src/legacy/java' // bundles and water work differently there
 	from('src/main/java') {
-		if (modern) exclude '**/DebugScreenOverlayMixin.java'
-		if (legacy) exclude '**/BadBundles.java', '**/ClockGuard.java'
-		if (oldRenderer) exclude '**/BundleContentsMutableMixin.java'
-		if (early) exclude '**/LevelExtractorMixin.java'
+		if (modern) exclude '**/DebugScreenOverlayMixin.java', '**/BrokenTextureMixin.java', '**/SectionBuilderMixin.java', '**/ItemModelGeneratorMixin.java'
+		if (legacy) exclude '**/BadBundles.java', '**/ClockGuard.java', '**/BundleContentsMutableMixin.java', '**/EntityFluidInteractionMixin.java'
+		if (early) exclude '**/LevelExtractorMixin.java', '**/EntityVisibilityMixin.java', '**/SectionBufferMixin.java'
 		if (!newText) exclude '**/displaytext/**'
 		if (oldRenderer) exclude '**/RenderReset.java'
 		omit.each { exclude "**/${it}.java" }
+		if (early) filesMatching('**/BlockCracksMixin.java') {
+			filter { it.replace('client.multiplayer.ClientLevel;', 'client.renderer.LevelRenderer;').replace('ClientLevel.class', 'LevelRenderer.class') } // it had the cracks
+		}
 		filteringCharset = 'UTF-8'
 		filter { String line ->
 			if (modern) {
-				if (line.contains('ReadOnlyScoreInfo;formatValue')) line = line.replace('"extractRenderState"', '"extractContents"')
+				if (line.contains('disableScissorForRenderTypeDraws')) return null // it's part of the render pass there
+				if (line.contains('ReadOnlyScoreInfo;formatValue') || line.contains('client/gui/Font;split(')) line = line.replace('"extractRenderState"', '"extractContents"')
+				if (line.contains('method = "renderLayers(')) line = line.replace('II)V"', 'II)I"')
+				line = line.replace('"getTooltipFromContainerItem"', '"lambda$new$4"')
+				line = line.replace('method = "extractPlayerHealth"', 'method = {"extractPlayerHealth", "tickPlayerHealth"}')
+				line = line.replace('CubeMapTexture', 'CubemapTextureProvider')
+					.replace('method = "loadContents"', 'method = "prepareState(Lnet/minecraft/server/packs/resources/ResourceManager;Lnet/minecraft/resources/Identifier;)Lnet/minecraft/client/renderer/texture/TextureContents;"')
+					.replace('crashcushion$panorama(ResourceManager faces,', 'crashcushion$panorama(ResourceManager faces, net.minecraft.resources.Identifier id,')
+					.replace('original.call(faces);', 'original.call(faces, id);')
 				line = line.replace('contents.visit(', 'contents.visitUnbounded(')
+						.replace('Lcom/mojang/blaze3d/vertex/BufferBuilder;build()', 'Lcom/mojang/blaze3d/vertex/SectionBufferBuilder;build()')
 						.replace('com.mojang.renderpearl.api.pipeline.RenderPipeline', 'net.minecraft.client.gui.GuiPipeline')
 						.replace('RenderPipeline guiPipeline()', 'GuiPipeline guiPipeline()')
 						.replace('part.getString()', 'part.getString(Integer.MAX_VALUE)')
@@ -44,6 +64,10 @@ def variants = tasks.register('prepareSources', Sync) {
 					.replace('graphics, int mouseX, int mouseY, float a)', 'graphics)')
 					.replace('graphics, mouseX, mouseY, a)', 'graphics)')
 					.replace('graphics, DeltaTracker delta)', 'graphics)')
+					.replace('graphics, int mouseX, int mouseY, float a, Operation<Void> original)', 'graphics, Operation<Void> original)')
+					.replace('Lnet/minecraft/client/gui/Gui;update()V', 'Lnet/minecraft/client/gui/Gui;update(Lnet/minecraft/client/DeltaTracker;)V')
+					.replace('crashcushion$popups(Gui gui, Operation', 'crashcushion$popups(Gui gui, net.minecraft.client.DeltaTracker delta, Operation')
+					.replace('RenderReset::popups, () -> original.call(gui)', 'RenderReset::popups, () -> original.call(gui, delta)')
 					.replace('graphics, int mouseX, int mouseY, float a, CallbackInfo ci)', 'graphics, CallbackInfo ci)')
 					.replace('.visit(', '.visitWithoutResult(').replace('false, 0).visitWithoutResult(', 'false, 0).visit(') // text for the font kept its name
 					.replace('com.mojang.renderpearl.api.vertex.', 'com.mojang.blaze3d.vertex.')
@@ -54,10 +78,14 @@ def variants = tasks.register('prepareSources', Sync) {
 			}
 			if (!newText && line.contains('label = "Optimise text displays"')) return null
 			if (oldRenderer) {
+				line = line.replace('com.mojang.renderpearl.api.commands.RenderPass', 'com.mojang.blaze3d.systems.RenderPass').replace('com/mojang/renderpearl/api/commands/RenderPass', 'com/mojang/blaze3d/systems/RenderPass')
+				line = line.replace('"read(Ljava/io/InputStream;)', '"read(Lcom/mojang/blaze3d/platform/NativeImage$Format;Ljava/io/InputStream;)')
+				line = line.replace('net.minecraft.client.resources.model.geometry.ItemQuads', 'java.util.List<?>').replace('quads.all().size()', 'quads.size()')
+				line = line.replace('OverlayedPackResources', 'CompositePackResources')
+					.replace('com.mojang.blaze3d.Blaze3D.openPath(', 'net.minecraft.util.Util.getPlatform().openPath(')
 				line = line.replace('recoverRendering = true', 'recoverRendering = false') // it can't work there
 					.replace('isKeyDown(InputConstants', 'isKeyDown(mc.getWindow(), InputConstants')
-				if (line.contains('label = "Chunk ban fix"')) return null
-				if (line.contains('label = "Recover from freezes and crashes"') || line.contains('label = "Seconds frozen before recovering"')) return null
+				if (line.contains('label = "Recover from freezes and crashes"') || line.contains('label = "Freeze seconds before recovering"')) return null
 				line = line.replace('@Mixin(BundleContents.class)', '@Mixin(BundleContents.Mutable.class)')
 					.replace('method = "asMutable"', 'method = "<init>"')
 					.replace('Lnet/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket;', 'Lnet/minecraft/world/entity/PositionMoveRotation;')
@@ -68,35 +96,54 @@ def variants = tasks.register('prepareSources', Sync) {
 					.replace('sync.position().endPosition()', 'sync.values().position()')
 					.replace('move.getPositionDelta().decode(codec).endPosition()', 'codec.decode(move.getXa(), move.getYa(), move.getZa())')
 					.replace('packet.movingTo().position()', 'packet.position()')
-					.replace('block.getInterpolatedBoundingBox(1)', 'block.getBoundingBox()')
-					.replace('double z, float partialTicks, long fadeDuration)', 'double z)')
 					.replace('packet.entityIds()', 'packet.getEntityIds()')
 					.replace('packet.count()', 'packet.getCount()')
 					.replace('ClientboundLevelParticlesPacket;count()', 'ClientboundLevelParticlesPacket;getCount()')
 			}
+			if (oldRenderer) {
+				if (line.contains('PotDecorations')) return null // only had plain items
+				line = line.replace('material.value().paletteId()', 'new net.minecraft.world.item.equipment.trim.MaterialAssetGroup(material.value().assets().assetId(armor), java.util.Map.of())')
+					.replace('"matchesBlockEntityData"', '"matchesBlockEntity"')
+			}
 			if (early) {
+				if (line.contains('? beaconTooWeak(')) return null // the server doesn't check there
+				line = line.replace('BeaconBlockEntity.validateEffects(packet.primary().orElse(null), packet.secondary().orElse(null), menu.getLevels())', 'true')
+					.replace('net.minecraft.advancements.predicates.', 'net.minecraft.advancements.criterion.')
 				if (line == 'import net.minecraft.world.entity.EntityTypes;') return null
+				line = line.replace('TEXT_IN_ORDER = false', 'TEXT_IN_ORDER = true')
+				line = line.replace('getDevice().getDeviceInfo().limits().maxTextureSize()', 'getDevice().getMaxTextureSize()')
 				line = line.replace('extractNameTags(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;FDD)V', 'extractRenderState(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;F)V')
 					.replace('ReadOnlyScoreInfo;formatValue(', 'ReadOnlyScoreInfo;safeFormatValue(Lnet/minecraft/world/scores/ReadOnlyScoreInfo;')
 					.replace('breakProgress, boolean global,', 'breakProgress,')
 					.replace('EntityTypes.', 'EntityType.')
+					.replace('method = "render"', 'method = "renderLevel"')
 					.replace('monster.cubemob.AbstractCubeMob', 'monster.Slime').replace('AbstractCubeMob', 'Slime')
-					.replace('.gui.overlay()', '.getOverlay()').replace('.gui.screen()', '.screen').replace('.gui.setScreen(', '.setScreen(')
+					.replace('.gui.overlay()', '.getOverlay()').replace('.gui.setOverlay(', '.setOverlay(').replace('.gui.toastManager()', '.getToastManager()').replace('.gui.screen()', '.screen').replace('.gui.setScreen(', '.setScreen(')
 					.replace('import net.minecraft.client.gui.Hud;', 'import net.minecraft.client.gui.Gui;')
 					.replace('@Mixin(Hud.class)', '@Mixin(Gui.class)')
 			}
 			if (legacy) {
-				if (line.contains('label = "Prevent bundle crashes"')) return null
-				if (line.contains('BadBundles.addWarning') || line.contains('label = "Bundle tooltip warning"')) return null
-				line = line.replace('GuiGraphicsExtractor', 'GuiGraphics')
+				// pack.mcmeta was read by the pack itself
+				line = line.replace('@Mixin(ResourceMetadata.class)', '@Mixin(net.minecraft.server.packs.AbstractPackResources.class)')
+						.replace('interface ResourceMetadataMixin', 'abstract class ResourceMetadataMixin')
+						.replace('"fromJsonStream"', '"getMetadataFromStream"')
+				if (line.contains('BadBundles.addWarning') || line.contains('BadBundles.clear()') || line.contains('label = "Warn about broken bundles"')) return null
+				if (line.contains('the action bar has its own method')) return '\t\treturn remote ? message : TextGuard.chat(message);' // true is the action bar there
+				if (line.contains('picture.fallback()')) return null // pictures got one in 26.1
+				line = line.replace('GuiGraphicsExtractor', 'GuiGraphics').replace('"handleContainerInput"', '"handleInventoryMouseClick"')
+					.replace('@WrapMethod(method = "renderFrame")', '@WrapOperation(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;render(Lnet/minecraft/client/DeltaTracker;Z)V"))')
+					.replace('crashcushion$drawFrame(boolean advance', 'crashcushion$drawFrame(net.minecraft.client.renderer.GameRenderer renderer, net.minecraft.client.DeltaTracker delta, boolean advance')
+					.replace('original.call(advance);', 'original.call(renderer, delta, advance);')
+					.replace('net.minecraft.client.multiplayer.chat.GuiMessage;', 'net.minecraft.client.GuiMessage;')
+					.replace('MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V', 'MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V')
 					.replace('self.getPos().x(), self.getPos().z()', 'self.getPos().x, self.getPos().z')
+					.replace('@WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Font;split(', '@WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Font;split(')
 					.replace('@Inject(method = "extractRenderState"', '@Inject(method = "render"')
 					.replace('method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/scores/', 'method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/scores/')
 					.replace('void extractRenderState(', 'void render(').replace('super.extractRenderState(', 'super.render(')
 					.replace('"extractRenderStateWithTooltipAndSubtitles"', '"renderWithTooltipAndSubtitles"')
 					.replace('"extractLines"', '"renderLines"')
 					.replace('extractPlayerHealth', 'renderPlayerHealth')
-					.replace('extractFood', 'renderFood')
 					.replace('method = "extractContents"', 'method = "renderContents"')
 					.replace('method = "extractBackground", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getItem', 'method = "renderBg", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getItem')
 					.replace('extractSelectedItemName', 'renderSelectedItemName')
@@ -107,10 +154,17 @@ def variants = tasks.register('prepareSources', Sync) {
 					.replace('ClientCommands', 'ClientCommandManager')
 					.replace('SignText text, CallbackInfo ci)', 'boolean front, CallbackInfo ci)')
 					.replace('drawSignText(text, state.blockPos,', 'drawSignText(front ? state.frontText : state.backText, state.blockPos,')
-					.replace('lambda$create$0', 'method_68847')
+					.replace('lambda$create$0', line.contains('calculateFrameSize') ? 'method_52851' : 'method_68847')
+					.replace('lambda$getTooltipLines$1', 'method_60363')
+					.replace('lambda$createHandle$0', 'method_19724')
+					.replace('lambda$play$2', 'method_19752').replace('lambda$play$4', 'method_19755')
+					.replace('resources.model.cuboid.UnbakedCuboidGeometry', 'renderer.block.model.SimpleUnbakedGeometry').replace('UnbakedCuboidGeometry', 'SimpleUnbakedGeometry')
+					.replace('resources.model.cuboid.ItemModelGenerator', 'renderer.block.model.ItemModelGenerator')
 					.replace('lambda$submitSignText$0', 'method_65819')
 					.replace('lambda$tick$1', 'method_75840')
 					.replace('lambda$displayScoreboardSidebar$1', 'method_55439')
+					.replace('lambda$getStream$0', 'method_19745')
+					.replace('"getBannerSprite", "getShieldSprite"', '"getBannerMaterial", "getShieldMaterial"')
 					.replace('motionPacket.movement()', 'motionPacket.getMovement()')
 					.replace('motionId = packet.id()', 'motionId = packet.getId()')
 			}
@@ -121,6 +175,7 @@ def variants = tasks.register('prepareSources', Sync) {
 }
 sourceSets.main.java.setSrcDirs([variants])
 processResources {
+	inputs.file 'gradle/compat.gradle'
 	if (newText) from widener
 	else {
 		exclude 'crashcushion.displaytext.mixins.json'
@@ -130,7 +185,6 @@ processResources {
 	}
 	filesMatching('crashcushion.mixins.json') {
 		filter { String line ->
-			if (early && line.contains('"LevelExtractorMixin"')) return line.replace('"LevelExtractorMixin"', '"LevelExtractorMixin", "EntityVisibilityMixin"')
 			if (omit.any { line.contains('"' + it + '"') }) return null
 			return legacy ? line.replace('JAVA_25', 'JAVA_21') : line
 		}

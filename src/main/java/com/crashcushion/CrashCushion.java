@@ -1,6 +1,7 @@
 package com.crashcushion;
 
 import com.crashcushion.guard.BlockEntityGuard;
+import com.crashcushion.guard.CachedList;
 import com.crashcushion.guard.ConnectionGuard;
 import com.crashcushion.guard.DialogGuard;
 import com.crashcushion.guard.EntityGuard;
@@ -8,6 +9,8 @@ import com.crashcushion.guard.PacketGuard;
 import com.crashcushion.guard.ParticleGuard;
 import com.crashcushion.guard.RecipeGuard;
 import com.crashcushion.guard.SoundGuard;
+import com.crashcushion.guard.TextGuard;
+import com.crashcushion.guard.WaitingMaps;
 import com.mojang.brigadier.CommandDispatcher;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -15,7 +18,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -34,17 +36,12 @@ public class CrashCushion implements ClientModInitializer {
 		return client != null && client.isSameThread();
 	}
 
+	// see BundleClickMixin
+	public static boolean bundleClickRejected;
+
 	@Override
 	public void onInitializeClient() {
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-			ConnectionGuard.onDisconnected(client.isLocalServer());
-			ConnectionGuard.reset();
-			DialogGuard.reset();
-			ParticleGuard.reset();
-			RecipeGuard.reset();
-			PacketGuard.reset();
-			SoundGuard.onReload();
-		});
+		Config.load();
 		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> BadBundles.addWarning(stack, lines));
 		ClientTickEvents.END_CLIENT_TICK.register(CrashCushion::tick);
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "status"), new StatusHud());
@@ -52,11 +49,33 @@ public class CrashCushion implements ClientModInitializer {
 		ConnectionGuard.startWatchdog();
 	}
 
+	// Vanilla drops queued jobs on disconnect. Clear these where it drops the level, on the client.
+	public static void leftWorld() {
+		EntityGuard.clearLevel();
+		BlockEntityGuard.clearLevel();
+		WaitingMaps.clear();
+		CachedList.clear();
+		TextGuard.forgetNames();
+		BadBundles.clear();
+		Alert.leftServer();
+		DialogGuard.reset();
+		ParticleGuard.reset();
+		RecipeGuard.reset();
+		PacketGuard.reset();
+		SoundGuard.onReload();
+	}
+
 	private static void tick(Minecraft mc) {
+		if (mc.level == null) {
+			CachedList.clear(); // or the last world stays in memory
+			TextGuard.forgetNames();
+		}
 		SoundGuard.tick();
 		PacketGuard.tick();
+		WaitingMaps.tick(mc);
 		BlockEntityGuard.tick(mc);
 		EntityGuard.tick(mc);
+		DialogGuard.tick(mc);
 		ParticleGuard.tick();
 		RecipeGuard.tick(mc);
 	}

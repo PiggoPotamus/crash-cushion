@@ -30,7 +30,7 @@ public final class BannerGuard {
 
 	private static BannerPatternLayers trim(BannerPatternLayers layers) {
 		if (layers.layers().size() <= DRAWN) return layers;
-		Trimmed cache = (Trimmed) (Object) layers;
+		if (!((Object) layers instanceof Trimmed cache)) return new BannerPatternLayers(List.copyOf(layers.layers().subList(0, DRAWN)));
 		BannerPatternLayers trimmed = cache.crashcushion$trimmed();
 		if (trimmed == null) {
 			trimmed = new BannerPatternLayers(List.copyOf(layers.layers().subList(0, DRAWN)));

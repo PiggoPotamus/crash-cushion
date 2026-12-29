@@ -2,11 +2,19 @@ package com.crashcushion.mixin;
 
 import com.crashcushion.Alert;
 import com.crashcushion.Config;
+import com.crashcushion.guard.CrowdGuard;
 import com.crashcushion.guard.PacketGuard;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -50,14 +58,35 @@ public abstract class EntityMotionMixin {
 		return PacketGuard.limitMotion(motion, deltaMovement);
 	}
 
+	// Fireworks that fly into a wall try again every tick, however many there are.
+	@WrapMethod(method = "move")
+	private void crashcushion$limitWork(MoverType type, Vec3 move, Operation<Void> original) {
+		if (!level.isClientSide()) {
+			original.call(type, move);
+			return;
+		}
+		Entity self = (Entity) (Object) this;
+		double blocks = PacketGuard.crossed(self.getBoundingBox(), move);
+		if (CrowdGuard.skip(self, blocks)) return;
+		long start = CrowdGuard.start();
+		original.call(type, move);
+		CrowdGuard.worked(start, blocks);
+	}
+
 	@ModifyVariable(method = "move", at = @At("HEAD"), argsOnly = true)
 	private Vec3 crashcushion$move(Vec3 delta) {
-		if (PacketGuard.isShort(delta) || !crashcushion$guarded()) return delta;
+		if (!crashcushion$guarded()) return delta;
 		Entity self = (Entity) (Object) this;
-		Vec3 limited = PacketGuard.limitMove(self.getBoundingBox(), delta);
+		Vec3 limited = PacketGuard.limitMove(self.getBoundingBox(), delta, self.maxUpStep());
 		if (limited == delta) return delta;
 		crashcushion$warn();
-		setDeltaMovement(PacketGuard.limitMove(self.getBoundingBox(), deltaMovement));
+		setDeltaMovement(PacketGuard.limitMove(self.getBoundingBox(), deltaMovement, self.maxUpStep()));
 		return limited;
+	}
+
+	@WrapOperation(method = "collide", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collectCandidateStepUpHeights(Lnet/minecraft/world/phys/AABB;Ljava/util/List;FF)[F"))
+	private float[] crashcushion$steps(AABB box, List<VoxelShape> blocks, float highest, float skip, Operation<float[]> original) {
+		float[] heights = original.call(box, blocks, highest, skip);
+		return crashcushion$guarded() ? PacketGuard.limitSteps(heights, blocks.size()) : heights;
 	}
 }

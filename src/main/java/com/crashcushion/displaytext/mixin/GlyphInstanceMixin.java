@@ -18,6 +18,6 @@ public abstract class GlyphInstanceMixin implements FullBlock {
 
 	@Override
 	public boolean displaytext$isFullBlock() {
-		return shadowColor == 0 && ((FullBlock.Baked) glyph).displaytext$isFullBlock() && !style.isBold() && !style.isItalic();
+		return shadowColor == 0 && (Object) glyph instanceof FullBlock.Baked baked && baked.displaytext$isFullBlock() && !style.isBold() && !style.isItalic();
 	}
 }

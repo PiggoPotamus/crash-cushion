@@ -34,6 +34,7 @@ public abstract class PalettedContainerMixin {
 
 	@Inject(method = "read", at = @At("RETURN"))
 	private void crashcushion$fixNumbers(CallbackInfo ci, @Share("palette") LocalRef<Palette<?>> palette, @Share("storage") LocalRef<BitStorage> storage) {
+		if (palette.get() == null || storage.get() == null) return; // another mod reads it in its own way
 		PacketGuard.fixChunkNumbers(storage.get(), palette.get().getSize());
 	}
 }

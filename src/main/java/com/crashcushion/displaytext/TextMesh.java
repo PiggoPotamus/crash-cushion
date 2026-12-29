@@ -20,7 +20,9 @@ final class TextMesh {
 
 	/** lines that can look different every frame, so vanilla lays them out each time */
 	final int[] liveLines;
-	private final List<QuadList> parts = new ArrayList<>();
+	/** null once it hasn't been drawn for a while. The bounds stay, so it can still be skipped off screen. */
+	private @Nullable List<QuadList> parts = new ArrayList<>();
+	long lastDrawn;
 	/** null if something in it could be any size */
 	final @Nullable TextBounds bounds;
 
@@ -135,7 +137,11 @@ final class TextMesh {
 	}
 
 	boolean fits(DisplayText text, Font.DisplayMode mode, boolean merge) {
-		return isFor(text.info(), text.align(), text.shadow()) && this.mode == mode && (this.merge == merge || !hasBlocks);
+		return parts != null && isFor(text.info(), text.align(), text.shadow()) && this.mode == mode && (this.merge == merge || !hasBlocks);
+	}
+
+	void forgetQuads() {
+		parts = null;
 	}
 
 	void draw(Font.GlyphVisitor target, int opacity) {

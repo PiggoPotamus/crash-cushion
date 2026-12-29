@@ -1,7 +1,11 @@
 package com.crashcushion.mixin;
 
+import com.crashcushion.guard.BlockEntityGuard;
 import com.crashcushion.guard.PacketGuard;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -13,5 +17,12 @@ public abstract class ClientChunkCacheMixin {
 	@ModifyVariable(method = "calculateStorageRange", at = @At("HEAD"), argsOnly = true)
 	private static int crashcushion$limitRange(int viewRange) {
 		return PacketGuard.limitViewDistance(viewRange);
+	}
+
+	// With a smaller view distance, the chunks outside of it are dropped without being unloaded.
+	@ModifyExpressionValue(method = "updateViewRadius", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientChunkCache$Storage;inRange(II)Z"))
+	private boolean crashcushion$countDropped(boolean kept, @Local LevelChunk chunk) {
+		if (!kept) BlockEntityGuard.unload(chunk);
+		return kept;
 	}
 }

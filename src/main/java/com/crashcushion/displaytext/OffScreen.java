@@ -46,12 +46,12 @@ public final class OffScreen {
 		}
 		Display.RenderState state = display.renderState();
 		TextDisplay.TextRenderState text = display.textRenderState();
-		TextMesh mesh = ((TextCache.Holder) display).displaytext$cache().mesh;
+		TextMesh mesh = (Object) display instanceof TextCache.Holder holder && holder.displaytext$cache() != null ? holder.displaytext$cache().mesh : null;
 		if (state == null || text == null || mesh == null || mesh.bounds == null) {
 			return false;
 		}
 		byte flags = text.flags();
-		if (!mesh.isFor(((TextCache.Lines) display).displaytext$lines(), TextDisplay.getAlign(flags), (flags & TextDisplay.FLAG_SHADOW) != 0)) {
+		if (!((Object) display instanceof TextCache.Lines lines) || !mesh.isFor(lines.displaytext$lines(), TextDisplay.getAlign(flags), (flags & TextDisplay.FLAG_SHADOW) != 0)) {
 			return false;
 		}
 		//vanilla remembers this for the next animation, so it has to run for skipped ones too
@@ -62,6 +62,11 @@ public final class OffScreen {
 		float x = (float) (Mth.lerp(partialTicks, display.xOld, display.getX()) - camX);
 		float y = (float) (Mth.lerp(partialTicks, display.yOld, display.getY()) - camY);
 		float z = (float) (Mth.lerp(partialTicks, display.zOld, display.getZ()) - camZ);
+		Matrix4fc transformation = state.transformation().get(progress).getMatrix();
+		//not moved away from the entity, so the text touches this point. Most are like that, and it saves the rest
+		if (transformation.m30() == 0 && transformation.m31() == 0 && transformation.m32() == 0 && isInside(x, y, z)) {
+			return false;
+		}
 		return isOutside(mesh.bounds, pose(display, state, mesh.width(), mesh.height(), x, y, z, progress, partialTicks));
 	}
 
@@ -77,12 +82,12 @@ public final class OffScreen {
 			return steady;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (frustum.getClass() != Frustum.class || frustum != mc.gameRenderer.mainCamera().getCullFrustum()) {
+		if (!((Object) frustum instanceof FrustumAccessor view) || frustum.getClass() != Frustum.class || frustum != mc.gameRenderer.mainCamera().getCullFrustum()) {
 			return false;
 		}
 		planesOf = frustum;
 		steady = isSteady(mc);
-		Matrix4fc matrix = ((FrustumAccessor) frustum).displaytext$matrix();
+		Matrix4fc matrix = view.displaytext$matrix();
 		for (int i = 0; i < PLANES; i++) {
 			Vector4f plane = matrix.frustumPlane(i, new Vector4f());
 			planes[i] = plane.div(new Vector3f(plane.x, plane.y, plane.z).length());
@@ -116,6 +121,16 @@ public final class OffScreen {
 				.rotate(Mth.PI, 0, 1, 0)
 				.scale(-0.025F, -0.025F, -0.025F)
 				.translate(1 - width / 2F, -height, 0);
+	}
+
+	private static boolean isInside(float x, float y, float z) {
+		for (Vector4f plane : planes) {
+			//written so that NaN doesn't count as inside
+			if (!(plane.x * x + plane.y * y + plane.z * z + plane.w >= 0)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static boolean isOutside(TextBounds bounds, Matrix4f pose) {

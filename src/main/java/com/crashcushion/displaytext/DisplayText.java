@@ -14,6 +14,13 @@ import net.minecraft.world.entity.Display.TextDisplay;
  */
 public record DisplayText(TextCache cache, TextDisplay.CachedInfo info, TextDisplay.Align align, boolean shadow) implements FormattedCharSequence {
 	static final int LINE_HEIGHT = 10;
+	/** set once text goes through the mixin that knows this class. If another mod replaced that part, vanilla draws the lines. */
+	public static boolean drawsPrepared;
+
+	/** without the font mixins nothing would notice that the glyphs are gone */
+	public static boolean canDraw() {
+		return drawsPrepared && FontVersion.current > 0;
+	}
 
 	public void draw(Font font, TextFeatureRenderer.GlyphRenderer target, int color) {
 		int opacity = ARGB.alpha(color);
@@ -23,8 +30,11 @@ public record DisplayText(TextCache cache, TextDisplay.CachedInfo info, TextDisp
 
 		TextMesh mesh = cache.mesh;
 		if (mesh == null || !mesh.fits(this, mode, merge)) {
+			if (mesh != null) KeptMeshes.release(mesh);
 			mesh = cache.mesh = new TextMesh(font, this, mode, merge);
+			KeptMeshes.add(mesh);
 		}
+		mesh.lastDrawn = System.currentTimeMillis();
 		mesh.draw(target, opacity);
 
 		for (int line : mesh.liveLines) {

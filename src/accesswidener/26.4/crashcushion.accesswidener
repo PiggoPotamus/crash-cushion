@@ -5,6 +5,7 @@ accessible	field	net/minecraft/client/renderer/feature/TextFeatureRenderer$Glyph
 accessible	class	net/minecraft/client/gui/font/providers/BitmapProvider$ImageDataHolder
 accessible	field	net/minecraft/client/gui/font/providers/BitmapProvider$ImageDataHolder	image	Lcom/mojang/blaze3d/platform/NativeImage;
 
+accessible	field	net/minecraft/client/renderer/GameRenderer	useUiLightmap	Z
 accessible	field	net/minecraft/client/renderer/GameRenderer	guiRenderer	Lnet/minecraft/client/gui/render/GuiRenderer;
 accessible	field	net/minecraft/client/renderer/GameRenderer	fogRenderer	Lnet/minecraft/client/renderer/fog/FogRenderer;
 accessible	field	net/minecraft/client/renderer/GameRenderer	resourcePool	Lcom/mojang/blaze3d/resource/CrossFrameResourcePool;
@@ -19,6 +20,7 @@ accessible	field	net/minecraft/client/gui/render/GuiRenderer	draws	Ljava/util/Li
 accessible	field	net/minecraft/client/gui/render/GuiRenderer	renderState	Lnet/minecraft/client/renderer/state/gui/GuiRenderState;
 accessible	field	net/minecraft/client/gui/render/GuiRenderer	vertexBuffer	Lnet/minecraft/client/renderer/StagedVertexBuffer;
 accessible	field	net/minecraft/client/gui/render/GuiRenderer	firstDrawIndexAfterBlur	I
+accessible	method	net/minecraft/client/gui/render/GuiRenderer	invalidateItemAtlas	()V
 accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	stagingBuffer	Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;
 accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	draws	Ljava/util/List;
 accessible	field	net/minecraft/client/renderer/StagedVertexBuffer	lastBuildingDraw	Lnet/minecraft/client/renderer/StagedVertexBuffer$Draw;

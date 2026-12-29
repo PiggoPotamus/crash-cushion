@@ -1,5 +1,8 @@
 package com.crashcushion.guard;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.StringJoiner;
 
 // Recent frame times. The game slows itself down on purpose when you're AFK (10 FPS after ten
@@ -33,6 +36,19 @@ final class FrameTimes {
 
 	boolean isSlow(double ms, int slowMs) {
 		return ms >= Math.max(slowMs, limitMs * 1.5);
+	}
+
+	// 2, 1.6 or 0.01
+	static String fps(int ms) {
+		BigDecimal fps = BigDecimal.valueOf(1000.0 / ms);
+		return fps.round(new MathContext(ms > 1000 ? 1 : 2, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString();
+	}
+
+	FrameTimes snapshot() {
+		FrameTimes copy = new FrameTimes();
+		System.arraycopy(recent, 0, copy.recent, 0, KEPT);
+		copy.count = count;
+		return copy;
 	}
 
 	String summary() {

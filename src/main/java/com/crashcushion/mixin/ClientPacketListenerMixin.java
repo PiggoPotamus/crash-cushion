@@ -1,9 +1,14 @@
 package com.crashcushion.mixin;
 
+import net.minecraft.client.multiplayer.PlayerInfo;
+import java.util.UUID;
+import java.util.Map;
+import com.crashcushion.guard.OldPlayers;
 import com.crashcushion.Alert;
 import com.crashcushion.Config;
 import com.crashcushion.guard.AdvancementGuard;
 import com.crashcushion.guard.BlockEntityGuard;
+import com.crashcushion.guard.CachedList;
 import com.crashcushion.guard.ConnectionGuard;
 import com.crashcushion.guard.EntityGuard;
 import com.crashcushion.guard.FreezeGuard;
@@ -12,7 +17,7 @@ import com.crashcushion.guard.ParticleGuard;
 import com.crashcushion.guard.RecipeGuard;
 import com.crashcushion.guard.RotationGuard;
 import com.crashcushion.guard.SoundGuard;
-import com.crashcushion.guard.TabListGuard;
+import com.crashcushion.guard.WaitingMaps;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -47,6 +52,7 @@ import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityLinkPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -86,10 +92,16 @@ public abstract class ClientPacketListenerMixin {
 		if (!Minecraft.getInstance().isSameThread() && PacketGuard.blockChat()) ci.cancel();
 	}
 
-	// Any change to the player list makes the cached, sorted tab list stale (see TabListGuard).
-	@Inject(method = {"handlePlayerInfoUpdate", "handlePlayerInfoRemove"}, at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	// Anything drawing the hunger bar can divide by a number made from this.
+	@ModifyExpressionValue(method = "handleSetHealth", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundSetHealthPacket;getFood()I"))
+	private int crashcushion$limitFood(int food) {
+		return Config.vanillaCrashFixes ? Math.clamp(food, 0, 1000) : food;
+	}
+
+	// Any change to the player list makes the cached, sorted tab list stale (see CachedList). Teams are sorted by too.
+	@Inject(method = {"handlePlayerInfoUpdate", "handlePlayerInfoRemove", "handleSetPlayerTeamPacket"}, at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
 	private void crashcushion$playerListChanged(CallbackInfo ci) {
-		TabListGuard.changed();
+		CachedList.TAB_LIST.changed();
 	}
 
 	@Inject(method = "handleAddEntity", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
@@ -100,6 +112,15 @@ public abstract class ClientPacketListenerMixin {
 		} else if (EntityGuard.holdSpawn(level, packet)) {
 			ci.cancel();
 		}
+	}
+
+	@WrapOperation(method = "handleAddEntity", at = @At(value = "INVOKE", target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"))
+	private Object crashcushion$seen(Map<UUID, PlayerInfo> seen, Object id, Object player, Operation<Object> original) {
+		if (Config.vanillaCrashFixes) {
+			seen.remove(id); // it's the newest again
+			OldPlayers.forget(seen, Map.Entry::getKey);
+		}
+		return original.call(seen, id, player);
 	}
 
 	@Inject(method = "handleSetEntityData", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
@@ -143,12 +164,12 @@ public abstract class ClientPacketListenerMixin {
 
 	@Inject(method = "handleMoveEntity", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
 	private void crashcushion$moveEntity(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
-		if (EntityGuard.holdFollowup(((MoveEntityPacketAccessor) packet).crashcushion$entityId(), packet)) ci.cancel();
+		if (packet instanceof MoveEntityPacketAccessor move && EntityGuard.holdFollowup(move.crashcushion$entityId(), packet)) ci.cancel();
 	}
 
 	@Inject(method = "handleRotateMob", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
 	private void crashcushion$rotateHead(ClientboundRotateHeadPacket packet, CallbackInfo ci) {
-		if (EntityGuard.holdFollowup(((RotateHeadPacketAccessor) packet).crashcushion$entityId(), packet)) ci.cancel();
+		if (packet instanceof RotateHeadPacketAccessor head && EntityGuard.holdFollowup(head.crashcushion$entityId(), packet)) ci.cancel();
 	}
 
 	@Inject(method = "handleMinecartAlongTrack", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
@@ -215,10 +236,12 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleRespawn", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
 	private void crashcushion$respawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
 		ConnectionGuard.onRespawn();
+		EntityGuard.onRespawn();
 	}
 
 	@Inject(method = "handleLogin", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
 	private void crashcushion$login(ClientboundLoginPacket packet, CallbackInfo ci) {
+		WaitingMaps.clear();
 		ConnectionGuard.onLogin(((ClientPacketListener) (Object) this).getConnection());
 	}
 
@@ -274,7 +297,7 @@ public abstract class ClientPacketListenerMixin {
 
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void crashcushion$flushProgress(CallbackInfo ci) {
-		crashcushion$advancements.tick(getAdvancements()::update);
+		crashcushion$advancements.tick(update -> FreezeGuard.late((ClientPacketListener) (Object) this, update, () -> getAdvancements().update(update)));
 	}
 
 	@WrapMethod(method = "refreshRecipeBook")
@@ -336,10 +359,12 @@ public abstract class ClientPacketListenerMixin {
 
 	@Inject(method = "handleMapItemData", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER), cancellable = true)
 	private void crashcushion$maps(ClientboundMapItemDataPacket packet, CallbackInfo ci) {
-		if (level != null && level.getMapData(packet.mapId()) == null
-			&& PacketGuard.blockNewMap(((ClientLevelAccessor) level).crashcushion$mapData().size())) {
-			ci.cancel();
-		}
+		if (level != null && WaitingMaps.hold(level, packet)) ci.cancel();
+	}
+
+	@Inject(method = "handleSetCamera", at = @At(value = "INVOKE", target = ENSURE, shift = At.Shift.AFTER))
+	private void crashcushion$spectate(ClientboundSetCameraPacket packet, CallbackInfo ci) {
+		if (packet instanceof SetCameraPacketAccessor camera) EntityGuard.spectate(camera.crashcushion$cameraId());
 	}
 
 	// Keep vanilla interpolation, movement, relative flags and acknowledgements. This runs for the

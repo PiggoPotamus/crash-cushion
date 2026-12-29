@@ -2,6 +2,7 @@ package com.crashcushion.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.crashcushion.guard.CrowdGuard;
 import com.crashcushion.guard.EntityGuard;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityFluidInteraction;
@@ -17,7 +18,7 @@ public abstract class EntityFluidInteractionMixin {
 	@WrapOperation(method = "update", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getFluidInteractionBox()Lnet/minecraft/world/phys/AABB;"))
 	private @Nullable AABB crashcushion$skipHuge(Entity entity, Operation<AABB> original) {
 		AABB box = original.call(entity);
-		boolean huge = box != null && entity.level().isClientSide() && EntityGuard.isHuge(box);
+		boolean huge = box != null && entity.level().isClientSide() && (EntityGuard.isHuge(box) || CrowdGuard.skip(entity, EntityGuard.blocksInside(box)));
 		return huge ? null : box;
 	}
 }

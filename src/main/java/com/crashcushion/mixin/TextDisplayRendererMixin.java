@@ -20,24 +20,23 @@ public abstract class TextDisplayRendererMixin {
 
 	@WrapOperation(method = EXTRACT, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Display$TextDisplay;cacheDisplay(Lnet/minecraft/world/entity/Display$TextDisplay$LineSplitter;)Lnet/minecraft/world/entity/Display$TextDisplay$CachedInfo;"))
 	private Display.TextDisplay.CachedInfo crashcushion$layoutBudget(Display.TextDisplay entity, Display.TextDisplay.LineSplitter splitter, Operation<Display.TextDisplay.CachedInfo> original) {
-		TextDisplayGuard.Cost cost = (TextDisplayGuard.Cost) entity;
-		if (!TextDisplayGuard.on() || cost.crashcushion$hasCache()) return original.call(entity, splitter);
+		if (!TextDisplayGuard.on() || !(entity instanceof TextDisplayGuard.Cost cost) || cost.crashcushion$hasCache()) return original.call(entity, splitter);
 		if (!TextDisplayGuard.mayLayOut()) {
 			TextDisplayGuard.skipped();
 			return null;
 		}
 		Display.TextDisplay.CachedInfo info = original.call(entity, splitter);
-		TextDisplayGuard.laidOut(cost.crashcushion$cost(info));
+		TextDisplayGuard.laidOut(Math.max(cost.crashcushion$cost(info), info.lines().size() * 50)); // a line takes longer than a letter
 		return info;
 	}
 
 	@Inject(method = EXTRACT, at = @At("TAIL"))
 	private void crashcushion$drawBudget(Display.TextDisplay entity, TextDisplayEntityRenderState state, float partialTicks, CallbackInfo ci) {
-		if (!TextDisplayGuard.on()) return;
+		if (!TextDisplayGuard.on() || !(entity instanceof TextDisplayGuard.Cost cost)) return;
 		// no text state = nothing is submitted for this display this frame
 		boolean draw = state.cachedInfo != null && TextDisplayGuard.draw(
 			Minecraft.getInstance().getEntityRenderDispatcher().distanceToSqr(entity),
-			((TextDisplayGuard.Cost) entity).crashcushion$cost(state.cachedInfo));
+			cost.crashcushion$cost(state.cachedInfo));
 		if (!draw) state.textRenderState = null;
 	}
 }

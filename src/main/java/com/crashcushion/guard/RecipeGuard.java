@@ -37,12 +37,13 @@ public final class RecipeGuard {
 		if (wait > 0) wait--;
 		if (rebuild == null || wait > 0) return;
 		Runnable run = rebuild;
+		ClientPacketListener listener = owner;
 		boolean current = mc.level != null && mc.player != null && mc.getConnection() == owner;
 		rebuild = null;
 		owner = null;
 		if (current) {
 			wait = TICKS_BETWEEN;
-			run.run();
+			FreezeGuard.late(listener, null, run);
 		}
 	}
 }

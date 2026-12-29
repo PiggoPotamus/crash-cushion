@@ -1,6 +1,7 @@
 package com.crashcushion.mixin;
 
 import com.crashcushion.guard.Broken;
+import com.crashcushion.guard.DrawPass;
 import com.crashcushion.guard.FreezeGuard;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -9,17 +10,24 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 // see FreezeGuard
 @Mixin(EntityRenderDispatcher.class)
 public abstract class RecoverEntityMixin {
-	@Inject(method = "extractEntity", at = @At("HEAD"))
-	private void crashcushion$check(CallbackInfoReturnable<Object> cir) {
+	@WrapMethod(method = "extractEntity")
+	private EntityRenderState crashcushion$extract(Entity entity, float partialTick, Operation<EntityRenderState> original) {
 		FreezeGuard.check();
+		try {
+			EntityRenderState state = original.call(entity, partialTick);
+			if (state instanceof Broken.Drawn drawn) drawn.crashcushion$setEntity(entity.getId());
+			return state;
+		} catch (Throwable e) {
+			// Shaders ask for these themselves. The rest is in RecoverExtractMixin.
+			if (DrawPass.shadows()) FreezeGuard.blame(() -> Broken.drawnEntity(entity.getId()));
+			throw e;
+		}
 	}
 
 	// Half of it can be written already, so the frame is lost too.

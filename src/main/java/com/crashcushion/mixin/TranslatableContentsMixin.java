@@ -28,7 +28,7 @@ public abstract class TranslatableContentsMixin {
 		} catch (IllegalArgumentException | ClassCastException | IndexOutOfBoundsException malformed) {
 			if (!Config.textGuard || !CrashCushion.onClientThread()) throw malformed;
 			decomposedParts = List.of(FormattedText.of("[Invalid translation]"));
-			Alert.TEXT.hit();
+			TextGuard.hit(Alert.TEXT);
 		}
 	}
 

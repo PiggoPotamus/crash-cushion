@@ -19,9 +19,10 @@ public final class AdvancementGuard {
 	private ClientboundUpdateAdvancementsPacket snapshot;
 	private int updatesThisTick;
 	private boolean showNotifications;
+	private static boolean ticks; // nothing may be held back if it would never be let go
 
 	public void accept(ClientboundUpdateAdvancementsPacket update, Consumer<ClientboundUpdateAdvancementsPacket> apply) {
-		if (!Config.toastGuard || ++updatesThisTick <= IMMEDIATE_PER_TICK) {
+		if (!Config.toastGuard || !ticks || ++updatesThisTick <= IMMEDIATE_PER_TICK) {
 			flush(apply);
 			apply.accept(update);
 			return;
@@ -60,6 +61,7 @@ public final class AdvancementGuard {
 	}
 
 	public void tick(Consumer<ClientboundUpdateAdvancementsPacket> apply) {
+		ticks = true;
 		updatesThisTick = 0;
 		flush(apply);
 	}

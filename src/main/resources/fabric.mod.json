@@ -3,7 +3,7 @@
 	"id": "crashcushion",
 	"version": "${version}",
 	"name": "Crash Cushion",
-	"description": "Client-side limits for expensive rendering, sounds and server messages, plus fixes for common Minecraft crashes.",
+	"description": "Stops servers and command block builds from crashing or freezing your game. No setup needed.",
 	"contact": {
 		"homepage": "https://discord.gg/WGV6eHpdBA",
 		"issues": "https://discord.gg/WGV6eHpdBA",
@@ -15,9 +15,6 @@
 	"license": "GPL-3.0-only",
 	"environment": "client",
 	"entrypoints": {
-		"preLaunch": [
-			"com.crashcushion.Takeover"
-		],
 		"client": [
 			"com.crashcushion.CrashCushion"
 		],

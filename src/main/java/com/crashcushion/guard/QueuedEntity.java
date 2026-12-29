@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.Holder;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -40,6 +41,7 @@ public final class QueuedEntity {
 	final ClientboundAddEntityPacket spawn;
 	final double cost;
 	final long since;
+	final @Nullable PlayerInfo info; // only for players
 
 	// Relative moves count from the last position the server sent. A teleport packet moves the
 	// entity without changing that, so the two are kept apart.
@@ -59,6 +61,11 @@ public final class QueuedEntity {
 	private @Nullable Map<Class<?>, Packet<? super ClientGamePacketListener>> others;
 
 	public QueuedEntity(ClientboundAddEntityPacket spawn, double cost, long since) {
+		this(spawn, cost, since, null);
+	}
+
+	QueuedEntity(ClientboundAddEntityPacket spawn, double cost, long since, @Nullable PlayerInfo info) {
+		this.info = info;
 		this.spawn = spawn;
 		this.cost = cost;
 		this.since = since;

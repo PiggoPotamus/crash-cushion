@@ -11,7 +11,8 @@ public final class TextCache {
 
 	/** Added to the entity and to its render state. */
 	public interface Holder {
-		TextCache displaytext$cache();
+		/** null in a render state that didn't get one from its entity */
+		@Nullable TextCache displaytext$cache();
 
 		void displaytext$cache(TextCache cache);
 	}
