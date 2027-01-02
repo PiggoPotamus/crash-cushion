@@ -60,14 +60,16 @@ jar {
 
 // The oldest Fabric Loader that works. Fabric API for 26.4+ needs 0.20.x.
 def minimumLoader = mc in ['26.4', '26.4.1'] ? project.loader_version : '0.19.5'
+// One jar is for a major version and the small ones after it: 26.1 also runs on 26.1.1 and 26.1.2.
+def accepts = legacy ? mc : '~' + mc.tokenize('.').take(2).join('.')
 processResources {
 	inputs.property "minimumLoader", minimumLoader
 	def version = project.version
 	inputs.property "version", version
-	inputs.property "minecraft", mc
+	inputs.property "minecraft", accepts
 
 	filesMatching("fabric.mod.json") {
-		expand version: version, minecraft: mc, javaVersion: jdk, minimumLoader: minimumLoader
+		expand version: version, minecraft: accepts, javaVersion: jdk, minimumLoader: minimumLoader
 	}
 }
 
