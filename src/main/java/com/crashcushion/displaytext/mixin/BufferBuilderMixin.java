@@ -1,5 +1,7 @@
 package com.crashcushion.displaytext.mixin;
 
+import com.crashcushion.displaytext.DirectBuffer;
+import com.crashcushion.displaytext.VertexLayout;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
@@ -8,8 +10,6 @@ import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import com.crashcushion.displaytext.DirectBuffer;
-import com.crashcushion.displaytext.VertexLayout;
 
 @Mixin(BufferBuilder.class)
 public abstract class BufferBuilderMixin implements DirectBuffer {
@@ -39,7 +39,7 @@ public abstract class BufferBuilderMixin implements DirectBuffer {
 		}
 		long pointer = buffer.reserve(count * vertexSize);
 		vertices += count;
-		//as if the last one had just been finished
+		// as if the last one had just been finished
 		vertexPointer = pointer + (count - 1L) * vertexSize;
 		return pointer;
 	}

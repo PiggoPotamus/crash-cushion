@@ -1,5 +1,14 @@
 package com.crashcushion.guard;
 
+import com.crashcushion.guard.block.BannerGuard;
+import com.crashcushion.guard.block.BlockEntityDrawing;
+import com.crashcushion.guard.entity.EntityGuard;
+import com.crashcushion.guard.entity.ShadowGuard;
+import com.crashcushion.guard.item.ItemGuard;
+import com.crashcushion.guard.text.GlyphGuard;
+import com.crashcushion.guard.text.NameTagGuard;
+import com.crashcushion.guard.text.TextDisplayGuard;
+
 // What's being drawn right now. Shaders draw the world once more for the shadows, before or after the main view.
 // Those get as much as the main view, but don't take anything from it and don't decide what's shown in the next frame.
 public final class DrawPass {
@@ -13,11 +22,11 @@ public final class DrawPass {
 	public static void newFrame() {
 		world = false;
 		main = true;
-		BlockEntityGuard.newFrame();
+		BlockEntityDrawing.newFrame();
 		EntityGuard.newFrame();
 		GlyphGuard.newFrame();
 		TextDisplayGuard.newFrame();
-		TextGuard.newFrame();
+		NameTagGuard.newFrame();
 		ItemGuard.newFrame();
 		BannerGuard.newPass();
 		ShadowGuard.newPass();
@@ -25,11 +34,11 @@ public final class DrawPass {
 
 	public static void startMainView() {
 		main = true;
-		BlockEntityGuard.newPass();
+		BlockEntityDrawing.newPass();
 		BannerGuard.newPass();
 		EntityGuard.newPass();
 		TextDisplayGuard.newPass();
-		TextGuard.newPass();
+		NameTagGuard.newPass();
 		ItemGuard.newPass();
 		ShadowGuard.newPass();
 	}

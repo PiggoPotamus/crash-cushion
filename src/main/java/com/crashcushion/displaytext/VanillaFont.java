@@ -1,11 +1,10 @@
 package com.crashcushion.displaytext;
 
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
-
-import java.util.List;
 
 /**
  * Obfuscated text picks other letters every frame, so all letters of the font count. Vanilla's are small,
@@ -24,7 +23,7 @@ final class VanillaFont {
 	static boolean usedBy(FormattedCharSequence line) {
 		return isUnchanged() && line.accept((position, style, codepoint) -> {
 			if (!(style.getFont() instanceof FontDescription.Resource font)) {
-				return true; //sprites and player heads are always 8x8
+				return true; // sprites and player heads are always 8x8
 			}
 			String path = font.id().getPath();
 			return font.id().getNamespace().equals("minecraft") && (path.equals("default") || path.equals("uniform"));
@@ -35,7 +34,8 @@ final class VanillaFont {
 		if (checkedVersion != FontVersion.current) {
 			checkedVersion = FontVersion.current;
 			var resources = Minecraft.getInstance().getResourceManager();
-			unchanged = FILES.stream().flatMap(file -> resources.getResourceStack(Identifier.withDefaultNamespace("font/" + file + ".json")).stream())
+			unchanged = FILES.stream()
+				.flatMap(file -> resources.getResourceStack(Identifier.withDefaultNamespace("font/" + file + ".json")).stream())
 					.allMatch(resource -> resource.sourcePackId().equals("vanilla"));
 		}
 		return unchanged;

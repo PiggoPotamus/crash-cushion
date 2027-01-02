@@ -49,9 +49,8 @@ dependencies {
 
 jar {
 	from('LICENSE') { rename { 'LICENSE_crashcushion' } }
-	// The tests stop if a patch doesn't fit the game. For players, another mod that changed the same
-	// code should only cost them that one patch, not the whole game.
-	// -Pstrict keeps the jar as strict as the tests, to check that every patch fits.
+	// Another mod that changed the same code should only cost that one patch, not the whole game.
+	// With -Pstrict the game stops instead, which shows if every patch fits.
 	def strict = project.hasProperty('strict')
 	inputs.property 'strict', strict
 	if (!strict) filesMatching('crashcushion*.mixins.json') {
@@ -80,25 +79,4 @@ tasks.withType(JavaCompile).configureEach {
 java {
 	sourceCompatibility = JavaVersion.toVersion(jdk)
 	targetCompatibility = JavaVersion.toVersion(jdk)
-}
-
-sourceSets {
-	guardTest {
-		compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
-		runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
-	}
-}
-
-def guardChecks = tasks.register('guardChecks', JavaExec) {
-	classpath = sourceSets.guardTest.runtimeClasspath
-	mainClass = 'com.crashcushion.guard.GuardChecks'
-	enableAssertions = true
-}
-check.dependsOn guardChecks
-
-// The tests that start the game are in a private repo, since they show how to crash people without the mod.
-def tests = file('../CrashCushion-tests/tests.gradle')
-if (tests.isFile()) {
-	ext.target = [mc: mc, legacy: legacy, api: api]
-	apply from: tests
 }

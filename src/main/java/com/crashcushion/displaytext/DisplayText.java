@@ -12,7 +12,8 @@ import net.minecraft.world.entity.Display.TextDisplay;
  * All lines of one text display, submitted as if they were one line of text.
  * That way vanilla still picks the phase and the order it is drawn in.
  */
-public record DisplayText(TextCache cache, TextDisplay.CachedInfo info, TextDisplay.Align align, boolean shadow) implements FormattedCharSequence {
+public record DisplayText(TextCache cache, TextDisplay.CachedInfo info, TextDisplay.Align align,
+	boolean shadow) implements FormattedCharSequence {
 	static final int LINE_HEIGHT = 10;
 	/** set once text goes through the mixin that knows this class. If another mod replaced that part, vanilla draws the lines. */
 	public static boolean drawsPrepared;
@@ -25,7 +26,7 @@ public record DisplayText(TextCache cache, TextDisplay.CachedInfo info, TextDisp
 	public void draw(Font font, TextFeatureRenderer.GlyphRenderer target, int color) {
 		int opacity = ARGB.alpha(color);
 		Font.DisplayMode mode = target.displayMode;
-		//faded quads are sorted and blended one by one unless improved transparency is on, so there they have to stay the same quads
+		// faded quads are sorted and blended one by one unless improved transparency is on, so there they have to stay the same quads
 		boolean merge = opacity == 255 || Minecraft.getInstance().gameRenderer.useImprovedTransparency();
 
 		TextMesh mesh = cache.mesh;

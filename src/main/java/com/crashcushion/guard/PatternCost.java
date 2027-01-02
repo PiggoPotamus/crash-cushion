@@ -3,7 +3,7 @@ package com.crashcushion.guard;
 // Regexes can go back and forth without reading a single letter, like (|){40}, which tries nothing 2^40 times.
 // The game can't be stopped while it does that, so this works out beforehand how many tries fit between two
 // letters. It's 1 to 3 for normal patterns.
-final class PatternCost {
+public final class PatternCost {
 	static final long TOO_MUCH = 1L << 40;
 
 	// ways = how often it can match without using up a letter, after = how often it can end up at the same place
@@ -53,7 +53,7 @@ final class PatternCost {
 		this.text = text;
 	}
 
-	static long tries(String pattern) {
+	public static long tries(String pattern) {
 		PatternCost cost = new PatternCost(pattern);
 		Part all = cost.choices();
 		return cost.unreadable || cost.at < pattern.length() ? TOO_MUCH : all.tries;
@@ -100,7 +100,8 @@ final class PatternCost {
 				at = end + 1;
 				try {
 					String most = counts[counts.length - 1].trim();
-					if (!most.isEmpty() && Long.parseLong(most) == 0) unreadable = true; // {0} has no use, only to look like it reads a letter
+					// {0} has no use, only to look like it reads a letter
+					if (!most.isEmpty() && Long.parseLong(most) == 0) unreadable = true;
 					part = part.times(Long.parseLong(counts[0].trim()));
 				} catch (NumberFormatException e) {
 					unreadable = true;

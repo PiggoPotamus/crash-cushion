@@ -1,11 +1,11 @@
 package com.crashcushion.displaytext.mixin;
 
+import com.crashcushion.displaytext.FullBlock;
 import net.minecraft.client.gui.font.glyphs.BakedSheetGlyph;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import com.crashcushion.displaytext.FullBlock;
 
 @Mixin(BakedSheetGlyph.class)
 public class SheetGlyphMixin implements FullBlock.Baked {

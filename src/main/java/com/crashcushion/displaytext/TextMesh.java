@@ -1,6 +1,8 @@
 package com.crashcushion.displaytext;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -10,9 +12,6 @@ import net.minecraft.world.entity.Display.TextDisplay;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
-
-import java.util.ArrayList;
-import java.util.List;
 
 /** The finished quads of a text display in text coordinates. Position, light and opacity are applied while drawing. */
 final class TextMesh {
@@ -67,14 +66,14 @@ final class TextMesh {
 		if (merge && hasBlocks) {
 			grid.merge(glyphs);
 		}
-		int cell = 0;
+		int next = 0;
 		for (int i = 0; i < glyphs.size(); i++) {
-			if (cell < grid.size() && grid.glyph(cell) == i) {
-				if (grid.isMerged(cell)) {
-					grid.addQuad(cell++, part(BlockTile.renderType(mode)));
-					continue;
+			int cell = next < grid.size() && grid.glyph(next) == i ? next++ : -1;
+			if (cell >= 0 && grid.isMerged(cell)) {
+				if (!grid.isCovered(cell)) {
+					grid.addQuad(cell, part(BlockTile.renderType(mode)));
 				}
-				cell++;
+				continue;
 			}
 			TextRenderable glyph = glyphs.get(i);
 			glyph.render(IDENTITY, part(glyph.renderType(mode)), 0, false);
@@ -87,7 +86,7 @@ final class TextMesh {
 
 	private @Nullable TextBounds findBounds(DisplayText text) {
 		TextBounds bounds = new TextBounds();
-		//the background, which vanilla draws by itself
+		// the background, which vanilla draws by itself
 		bounds.add(-1, -1, 0);
 		bounds.add(info.width(), height(), 0);
 		for (QuadList part : parts) {
@@ -124,7 +123,7 @@ final class TextMesh {
 	}
 
 	private QuadList part(RenderType type) {
-		//see-through text has no depth, so there the order of the quads has to stay
+		// see-through text has no depth, so there the order of the quads has to stay
 		int oldest = mode == Font.DisplayMode.SEE_THROUGH ? Math.max(0, parts.size() - 1) : 0;
 		for (int i = parts.size() - 1; i >= oldest; i--) {
 			if (parts.get(i).type == type) {

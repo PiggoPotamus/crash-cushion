@@ -2,10 +2,9 @@ package com.crashcushion.displaytext;
 
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import java.util.List;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.util.Mth;
-
-import java.util.List;
 
 /** Finds rectangles of touching full blocks with the same colour. */
 final class BlockGrid {
@@ -13,7 +12,7 @@ final class BlockGrid {
 	private static final int MAX = 16;
 	private static final byte COVERED = -1;
 
-	//one entry per block, sorted by line and then x
+	// one entry per block, sorted by line and then x
 	private final FloatArrayList xs = new FloatArrayList();
 	private final IntArrayList colors = new IntArrayList();
 	private final IntArrayList glyphs = new IntArrayList();
@@ -21,7 +20,7 @@ final class BlockGrid {
 	private int line = -1;
 	private int quadLine;
 
-	//how many blocks the rectangle starting at this one covers. 0 wide: not decided yet
+	// how many blocks the rectangle starting at this one covers. 0 wide: not decided yet
 	private byte[] widths;
 	private byte[] heights;
 
@@ -35,7 +34,7 @@ final class BlockGrid {
 	}
 
 	void add(float x, int color, int glyph) {
-		//fonts can move backwards, those blocks are left alone
+		// fonts can move backwards, those blocks are left alone
 		if (size() > lineStarts.getInt(line) && x < xs.getFloat(size() - 1) + FullBlock.SIZE) {
 			return;
 		}
@@ -59,6 +58,11 @@ final class BlockGrid {
 	/** true if the block is part of a rectangle, false if it should be drawn normally */
 	boolean isMerged(int cell) {
 		return widths != null && (widths[cell] != 1 || heights[cell] != 1);
+	}
+
+	/** true if the rectangle of another block is drawn over this one */
+	boolean isCovered(int cell) {
+		return widths[cell] == COVERED;
 	}
 
 	void merge(List<TextRenderable> all) {
@@ -86,7 +90,7 @@ final class BlockGrid {
 	private void grow(int cell, int row) {
 		float x = xs.getFloat(cell);
 		int color = colors.getInt(cell);
-		//rectangles end at fixed columns, otherwise rows that start in different places never line up
+		// rectangles end at fixed columns, otherwise rows that start in different places never line up
 		int column = Mth.floor(x / (MAX * FullBlock.ADVANCE));
 		int width = 1;
 		while (width < MAX && isFree(cell + width, row, x + width * FullBlock.ADVANCE, color)
@@ -148,11 +152,8 @@ final class BlockGrid {
 		}
 	}
 
-	/** Adds the rectangle that starts at this block. Does nothing for the other blocks in it. Call in order. */
+	/** Adds the rectangle that starts at this block. Call in order. */
 	void addQuad(int cell, QuadList target) {
-		if (widths[cell] == COVERED) {
-			return;
-		}
 		while (lineStarts.getInt(quadLine + 1) <= cell) {
 			quadLine++;
 		}

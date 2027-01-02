@@ -3,7 +3,7 @@
 	"id": "crashcushion",
 	"version": "${version}",
 	"name": "Crash Cushion",
-	"description": "Stops servers and command block builds from crashing or freezing your game. No setup needed.",
+	"description": "Client-side anticrash mod that stops things that crash, freeze or badly lag your game.",
 	"contact": {
 		"homepage": "https://discord.gg/WGV6eHpdBA",
 		"issues": "https://discord.gg/WGV6eHpdBA",
@@ -19,16 +19,13 @@
 			"com.crashcushion.CrashCushion"
 		],
 		"modmenu": [
-			"com.crashcushion.ModMenuIntegration"
+			"com.crashcushion.config.ModMenuIntegration"
 		]
 	},
 	"accessWidener": "crashcushion.accesswidener",
 	"mixins": [
 		{ "config": "crashcushion.displaytext.mixins.json", "environment": "client" },
-		{
-			"config": "crashcushion.mixins.json",
-			"environment": "client"
-		}
+		{ "config": "crashcushion.mixins.json", "environment": "client" }
 	],
 	"depends": {
 		"fabricloader": ">=${minimumLoader}",

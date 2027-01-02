@@ -1,7 +1,8 @@
 package com.crashcushion.displaytext;
 
-import com.crashcushion.Config;
+import com.crashcushion.config.Config;
 import com.crashcushion.displaytext.mixin.FrustumAccessor;
+import com.crashcushion.guard.text.TextDisplayGuard;
 import com.mojang.math.Transformation;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -44,17 +45,22 @@ public final class OffScreen {
 		if (!Config.optimiseTextDisplays || !isMainView(frustum) || display.tickCount == 0) {
 			return false;
 		}
+		if ((Object) display instanceof TextDisplayGuard.Cost cost) {
+			cost.crashcushion$checkSettings(); // or it uses the size of a warning that isn't there anymore
+		}
 		Display.RenderState state = display.renderState();
 		TextDisplay.TextRenderState text = display.textRenderState();
-		TextMesh mesh = (Object) display instanceof TextCache.Holder holder && holder.displaytext$cache() != null ? holder.displaytext$cache().mesh : null;
+		TextMesh mesh = (Object) display instanceof TextCache.Holder holder && holder.displaytext$cache() != null
+			? holder.displaytext$cache().mesh : null;
 		if (state == null || text == null || mesh == null || mesh.bounds == null) {
 			return false;
 		}
 		byte flags = text.flags();
-		if (!((Object) display instanceof TextCache.Lines lines) || !mesh.isFor(lines.displaytext$lines(), TextDisplay.getAlign(flags), (flags & TextDisplay.FLAG_SHADOW) != 0)) {
+		if (!((Object) display instanceof TextCache.Lines lines)
+			|| !mesh.isFor(lines.displaytext$lines(), TextDisplay.getAlign(flags), (flags & TextDisplay.FLAG_SHADOW) != 0)) {
 			return false;
 		}
-		//vanilla remembers this for the next animation, so it has to run for skipped ones too
+		// vanilla remembers this for the next animation, so it has to run for skipped ones too
 		float progress = display.calculateInterpolationProgress(partialTicks);
 		if (drawsMore(display, state, progress)) {
 			return false;
@@ -63,7 +69,7 @@ public final class OffScreen {
 		float y = (float) (Mth.lerp(partialTicks, display.yOld, display.getY()) - camY);
 		float z = (float) (Mth.lerp(partialTicks, display.zOld, display.getZ()) - camZ);
 		Matrix4fc transformation = state.transformation().get(progress).getMatrix();
-		//not moved away from the entity, so the text touches this point. Most are like that, and it saves the rest
+		// not moved away from the entity, so the text touches this point. Most are like that, and it saves the rest
 		if (transformation.m30() == 0 && transformation.m31() == 0 && transformation.m32() == 0 && isInside(x, y, z)) {
 			return false;
 		}
@@ -82,7 +88,8 @@ public final class OffScreen {
 			return steady;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (!((Object) frustum instanceof FrustumAccessor view) || frustum.getClass() != Frustum.class || frustum != mc.gameRenderer.mainCamera().getCullFrustum()) {
+		if (!((Object) frustum instanceof FrustumAccessor view) || frustum.getClass() != Frustum.class
+			|| frustum != mc.gameRenderer.mainCamera().getCullFrustum()) {
 			return false;
 		}
 		planesOf = frustum;
@@ -106,7 +113,8 @@ public final class OffScreen {
 	}
 
 	/** the same steps as DisplayRenderer.submit and submitInner */
-	private static Matrix4f pose(TextDisplay display, Display.RenderState state, int width, int height, float x, float y, float z, float progress, float partialTicks) {
+	private static Matrix4f pose(TextDisplay display, Display.RenderState state, int width, int height, float x,
+			float y, float z, float progress, float partialTicks) {
 		Camera camera = Minecraft.getInstance().gameRenderer.mainCamera();
 		Display.BillboardConstraints billboard = state.billboardConstraints();
 		boolean turns = billboard == Display.BillboardConstraints.VERTICAL || billboard == Display.BillboardConstraints.CENTER;
@@ -125,7 +133,7 @@ public final class OffScreen {
 
 	private static boolean isInside(float x, float y, float z) {
 		for (Vector4f plane : planes) {
-			//written so that NaN doesn't count as inside
+			// written so that NaN doesn't count as inside
 			if (!(plane.x * x + plane.y * y + plane.z * z + plane.w >= 0)) {
 				return false;
 			}
@@ -141,7 +149,7 @@ public final class OffScreen {
 			float slack = SLACK + SLACK_PER_BLOCK * corner.length();
 			for (int j = 0; j < PLANES; j++) {
 				Vector4f plane = planes[j];
-				//written so that NaN counts as inside
+				// written so that NaN counts as inside
 				if (!(plane.x * corner.x + plane.y * corner.y + plane.z * corner.z + plane.w < -slack)) {
 					outside &= ~(1 << j);
 				}

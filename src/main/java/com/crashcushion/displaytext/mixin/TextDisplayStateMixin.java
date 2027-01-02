@@ -1,10 +1,10 @@
 package com.crashcushion.displaytext.mixin;
 
-import org.jspecify.annotations.Nullable;
+import com.crashcushion.displaytext.TextCache;
 import net.minecraft.client.renderer.entity.state.TextDisplayEntityRenderState;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
-import com.crashcushion.displaytext.TextCache;
 
 @Mixin(TextDisplayEntityRenderState.class)
 public class TextDisplayStateMixin implements TextCache.Holder {

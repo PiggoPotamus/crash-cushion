@@ -1,16 +1,21 @@
 package com.crashcushion;
 
-import com.crashcushion.guard.BlockEntityGuard;
-import com.crashcushion.guard.CachedList;
-import com.crashcushion.guard.ConnectionGuard;
-import com.crashcushion.guard.DialogGuard;
-import com.crashcushion.guard.EntityGuard;
-import com.crashcushion.guard.PacketGuard;
-import com.crashcushion.guard.ParticleGuard;
-import com.crashcushion.guard.RecipeGuard;
-import com.crashcushion.guard.SoundGuard;
-import com.crashcushion.guard.TextGuard;
-import com.crashcushion.guard.WaitingMaps;
+import com.crashcushion.alert.Alert;
+import com.crashcushion.alert.StatusHud;
+import com.crashcushion.config.Config;
+import com.crashcushion.config.ConfigScreen;
+import com.crashcushion.guard.block.BlockEntityGuard;
+import com.crashcushion.guard.entity.EntityQueue;
+import com.crashcushion.guard.item.BadBundles;
+import com.crashcushion.guard.item.RecipeGuard;
+import com.crashcushion.guard.item.WaitingMaps;
+import com.crashcushion.guard.network.ConnectionGuard;
+import com.crashcushion.guard.particle.ParticleGuard;
+import com.crashcushion.guard.screen.CachedList;
+import com.crashcushion.guard.screen.DialogGuard;
+import com.crashcushion.guard.sound.SoundGuard;
+import com.crashcushion.guard.text.ChatGuard;
+import com.crashcushion.guard.text.NameTagGuard;
 import com.mojang.brigadier.CommandDispatcher;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -19,9 +24,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,9 +39,6 @@ public class CrashCushion implements ClientModInitializer {
 		return client != null && client.isSameThread();
 	}
 
-	// see BundleClickMixin
-	public static boolean bundleClickRejected;
-
 	@Override
 	public void onInitializeClient() {
 		Config.load();
@@ -51,44 +51,35 @@ public class CrashCushion implements ClientModInitializer {
 
 	// Vanilla drops queued jobs on disconnect. Clear these where it drops the level, on the client.
 	public static void leftWorld() {
-		EntityGuard.clearLevel();
+		EntityQueue.clearLevel();
 		BlockEntityGuard.clearLevel();
 		WaitingMaps.clear();
 		CachedList.clear();
-		TextGuard.forgetNames();
+		NameTagGuard.forgetNames();
 		BadBundles.clear();
 		Alert.leftServer();
 		DialogGuard.reset();
 		ParticleGuard.reset();
 		RecipeGuard.reset();
-		PacketGuard.reset();
-		SoundGuard.onReload();
+		ChatGuard.reset();
+		SoundGuard.reset();
 	}
 
 	private static void tick(Minecraft mc) {
 		if (mc.level == null) {
 			CachedList.clear(); // or the last world stays in memory
-			TextGuard.forgetNames();
+			NameTagGuard.forgetNames();
 		}
 		SoundGuard.tick();
-		PacketGuard.tick();
 		WaitingMaps.tick(mc);
 		BlockEntityGuard.tick(mc);
-		EntityGuard.tick(mc);
+		EntityQueue.tick(mc);
 		DialogGuard.tick(mc);
 		ParticleGuard.tick();
 		RecipeGuard.tick(mc);
 	}
 
 	private static void registerCommands(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-		dispatcher.register(ClientCommands.literal("toggledialogs").executes(context -> {
-			Component state = Config.toggleDialogs()
-				? Component.translatable("crashcushion.allowed").withStyle(ChatFormatting.GREEN)
-				: Component.translatable("crashcushion.blocked").withStyle(ChatFormatting.RED);
-			context.getSource().sendFeedback(Component.literal("[Crash Cushion] ").withStyle(ChatFormatting.GOLD)
-				.append(Component.translatable("crashcushion.state", state).withStyle(ChatFormatting.GRAY)));
-			return 1;
-		}));
 		dispatcher.register(ClientCommands.literal(MOD_ID).executes(context -> {
 			// wait a tick, or closing the chat screen would close this one too
 			Minecraft mc = Minecraft.getInstance();

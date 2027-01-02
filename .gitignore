@@ -7,6 +7,5 @@ out/
 *.iml
 .vscode/
 bin/
-# notes, backups, test mods and local scripts that stay off GitHub
+# local files
 /private/
-/net/

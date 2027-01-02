@@ -2,8 +2,8 @@ package com.crashcushion.guard;
 
 import java.util.Arrays;
 
-// Use the previous pass to estimate how far the next frame can draw.
-final class NearestBudget {
+// Draws the nearest ones until the budget is used up. How far that reaches comes from the last frame.
+public final class NearestBudget {
 	private long[] seen = new long[256]; // (distance << 32) | cost, for this pass
 	private int seenCount;
 	private int cutoff = Integer.MAX_VALUE;
@@ -14,7 +14,7 @@ final class NearestBudget {
 	private boolean started;
 
 	// once a frame
-	void newFrame(long newBudget) {
+	public void newFrame(long newBudget) {
 		started = true;
 		budget = newBudget;
 		cutoff = Integer.MAX_VALUE;
@@ -31,7 +31,7 @@ final class NearestBudget {
 	}
 
 	// every time the main view is drawn: start counting again
-	void newPass() {
+	public void newPass() {
 		seenCount = 0;
 		total = 0;
 		spent = 0;
@@ -39,11 +39,11 @@ final class NearestBudget {
 	}
 
 	// a quarter over at most, for when everything is equally far away or appears at once
-	boolean draw(double distanceSq, int cost) {
+	public boolean draw(double distanceSq, int cost) {
 		return spend(distanceSq, cost, budget + budget / 4);
 	}
 
-	boolean drawStrict(double distanceSq, int cost) {
+	public boolean drawStrict(double distanceSq, int cost) {
 		return spend(distanceSq, cost, budget);
 	}
 

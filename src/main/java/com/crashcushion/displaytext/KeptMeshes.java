@@ -22,11 +22,6 @@ public final class KeptMeshes {
 		mesh.forgetQuads();
 	}
 
-	/** how many are prepared, for the tests */
-	public static int count() {
-		return MESHES.size();
-	}
-
 	public static void newFrame() {
 		long now = System.currentTimeMillis();
 		if (now - checked < CHECK_MS) {

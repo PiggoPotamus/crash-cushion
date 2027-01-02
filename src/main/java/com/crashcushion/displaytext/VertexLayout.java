@@ -4,9 +4,8 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormatElement;
-import org.jspecify.annotations.Nullable;
-
 import java.nio.ByteOrder;
+import org.jspecify.annotations.Nullable;
 
 /** Where the parts of a text vertex are. The position is always first. light is -1 if there is none (see-through text). */
 public record VertexLayout(int size, int uv, int color, int light) {
@@ -26,10 +25,11 @@ public record VertexLayout(int size, int uv, int color, int light) {
 		int color = offset(format, "Color", GpuFormat.RGBA8_UNORM);
 		int light = offset(format, "UV2", GpuFormat.RG16_SINT);
 		int parts = light < 0 ? 3 : 4;
-		//the size check makes sure that nothing else is in there
+		// the size check makes sure that nothing else is in there
 		boolean known = offset(format, "Position", GpuFormat.RGB32_FLOAT) == 0 && uv >= 0 && color >= 0
 				&& format.getElements().size() == parts && format.getVertexSize() == (light < 0 ? 24 : 28);
-		return known && ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? new VertexLayout(format.getVertexSize(), uv, color, light) : null;
+		return known && ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
+			? new VertexLayout(format.getVertexSize(), uv, color, light) : null;
 	}
 
 	private static int offset(VertexFormat format, String name, GpuFormat type) {

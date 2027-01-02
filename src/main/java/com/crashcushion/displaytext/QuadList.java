@@ -2,12 +2,11 @@ package com.crashcushion.displaytext;
 
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.Arrays;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.util.ARGB;
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryUtil;
-
-import java.util.Arrays;
 
 /** Records the vertices glyphs write, to write them again later with another pose, light and opacity. */
 final class QuadList implements VertexConsumer {
@@ -43,7 +42,8 @@ final class QuadList implements VertexConsumer {
 			}
 		}
 		for (int i = 0, f = 0; i < count; i++, f += FLOATS) {
-			target.addVertex(pose, floats[f], floats[f + 1], floats[f + 2]).setColor(fade(colors[i], opacity)).setUv(floats[f + 3], floats[f + 4]).setLight(light);
+			target.addVertex(pose, floats[f], floats[f + 1], floats[f + 2]).setColor(fade(colors[i], opacity))
+				.setUv(floats[f + 3], floats[f + 4]).setLight(light);
 		}
 	}
 
@@ -59,7 +59,7 @@ final class QuadList implements VertexConsumer {
 
 		for (int i = 0, f = 0; i < colors.length; i++, f += FLOATS, pointer += size) {
 			float x = floats[f], y = floats[f + 1], z = floats[f + 2];
-			//added up in the same order as Matrix4f.transformPosition, so it rounds the same way as vanilla
+			// added up in the same order as Matrix4f.transformPosition, so it rounds the same way as vanilla
 			MemoryUtil.memPutFloat(pointer, m00 * x + (m10 * y + (m20 * z + m30)));
 			MemoryUtil.memPutFloat(pointer + 4, m01 * x + (m11 * y + (m21 * z + m31)));
 			MemoryUtil.memPutFloat(pointer + 8, m02 * x + (m12 * y + (m22 * z + m32)));
@@ -117,7 +117,7 @@ final class QuadList implements VertexConsumer {
 		return this;
 	}
 
-	//text has nothing else, and light is added when drawing
+	// text has nothing else, and light is added when drawing
 	@Override public VertexConsumer setUv1(int u, int v) { return this; }
 	@Override public VertexConsumer setUv2(int u, int v) { return this; }
 	@Override public VertexConsumer setUv3(float u, float v) { return this; }

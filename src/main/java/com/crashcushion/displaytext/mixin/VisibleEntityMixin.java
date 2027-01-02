@@ -12,8 +12,16 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(LevelExtractor.class)
 public class VisibleEntityMixin {
 	/** before the limits for text displays, so hidden ones don't use them up */
-	@ModifyExpressionValue(method = "isEntityVisible", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDF)Z"))
-	private boolean displaytext$offScreen(boolean visible, Entity entity, Frustum frustum, double camX, double camY, double camZ, float partialTicks) {
-		return visible && !(entity instanceof Display.TextDisplay display && OffScreen.hides(display, frustum, camX, camY, camZ, partialTicks));
+	@ModifyExpressionValue(
+		method = "isEntityVisible",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDF)Z"
+		)
+	)
+	private boolean displaytext$offScreen(boolean visible, Entity entity, Frustum frustum, double camX, double camY,
+			double camZ, float partialTicks) {
+		return visible && !(entity instanceof Display.TextDisplay display
+			&& OffScreen.hides(display, frustum, camX, camY, camZ, partialTicks));
 	}
 }

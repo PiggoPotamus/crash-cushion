@@ -23,7 +23,7 @@ record PreparedPart(QuadList quads, int opacity) implements TextRenderable {
 		return quads.type;
 	}
 
-	//only used for text on screens
+	// only used for text on screens
 	@Override public GpuTextureView textureView() { throw new UnsupportedOperationException(); }
 	@Override public RenderPipeline guiPipeline() { throw new UnsupportedOperationException(); }
 	@Override public float left() { return 0; }
